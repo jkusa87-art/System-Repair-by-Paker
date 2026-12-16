@@ -41,5 +41,10 @@ int main() {
     assert(pickBootPart({{0, true, false}}, 1, true) == 0);
     assert(pickBootPart({{0, true, false}, {2, true, false}}, 1, true) == -1);
     assert(pickBootPart({{0, false, true}}, 0, true) == -1 && pickBootPart({{0, false, true}}, 0, false) == 0);
+    std::wstring dr = L"Published Name : oem3.inf\r\nOriginal File Name : nv.inf\r\nClass Name : Display\r\nProvider Name : NVIDIA\r\nVersion : 1.2\r\n\r\n"
+                      L"Published Name : oem4.inf\r\nClass Name : SCSIAdapter\r\n\r\nPublished Name : oem5.inf & del\r\n";
+    auto list = parseDrivers(dr);
+    assert(list.size() == 2 && list[0].published == L"oem3.inf" && !driverProtected(list[0]) && driverProtected(list[1]));
+    assert(skipUser(L"Public") && skipUser(L"Default User") && !skipUser(L"Jan"));
     puts("Testy OK");
 }

@@ -10,6 +10,13 @@ std::vector<WinInstall> installs();
 // Opis tego, co zostanie zrobione (np. nazwa odinstalowywanej poprawki); puste = nie da się, powód w why.
 std::wstring planAction(Action a, const WinInstall &w, std::wstring &why);
 bool runAction(Action a, const WinInstall &w, const std::wstring &plan, const std::function<void(const std::wstring &)> &log);
+// Sterowniki dodane do systemu, najnowsze na górze.
+bool listDrivers(const WinInstall &w, std::vector<Driver> &out);
+bool removeDriver(const WinInstall &w, const Driver &d, const std::function<void(const std::wstring &)> &log);
+std::vector<std::wstring> userProfiles(const WinInstall &w);
+struct Target { std::wstring root; unsigned long long free; };
+std::vector<Target> backupTargets(const WinInstall &w);
+bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstring &drive, const std::function<void(const std::wstring &)> &log);
 std::vector<UsbDisk> usbDisks();
 std::wstring findWinreWim();
 // Zwraca pusty napis po powodzeniu, inaczej opis błędu.

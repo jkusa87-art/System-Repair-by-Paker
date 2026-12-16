@@ -73,10 +73,38 @@ try {
   Repair 'wu'
   if (Test-Path V:\Windows\SoftwareDistribution) { throw 'SoftwareDistribution nie odsunięty' }
   Repair 'chkdsk'
+
+  # Uszkodzony profil: klucz SID (tymczasowy) i SID.bak (właściwy).
+  $sid = 'S-1-5-21-1-2-3-1001'
+  $pl = 'HKLM\SOFTWARE\PakerTmp\Microsoft\Windows NT\CurrentVersion\ProfileList'
+  reg add "$pl\$sid" /v ProfileImagePath /d 'C:\Users\TEMP' /f | Out-Null
+  reg add "$pl\$sid.bak" /v ProfileImagePath /d 'C:\Users\jan' /f | Out-Null
+  reg save HKLM\SOFTWARE\PakerTmp V:\Windows\System32\config\SOFTWARE /y | Out-Null
+  reg delete HKLM\SOFTWARE\PakerTmp /f | Out-Null
+  New-Item -ItemType Directory -Force V:\Users\jan\Documents, V:\Users\jan\AppData\Local, V:\Users\Public | Out-Null
+  'wazny plik' | Set-Content V:\Users\jan\Documents\praca.txt
+  'x' | Set-Content V:\Users\jan\AppData\Local\cache.bin
+  Repair 'profile'
+  reg load HKLM\PakerCheck V:\Windows\System32\config\SOFTWARE | Out-Null
+  $q = reg query 'HKLM\PakerCheck\Microsoft\Windows NT\CurrentVersion\ProfileList' /s | Out-String
+  reg unload HKLM\PakerCheck | Out-Null
+  $q
+  if ($q -notmatch "ProfileList\\$sid\r?\n\s+ProfileImagePath\s+REG_SZ\s+C:\\Users\\jan") { throw 'profil nie przywrócony' }
+
+  $p = Start-Process $exe -ArgumentList '/backup', 'V:', 'jan', 'C:', "$work\kopia.txt" -PassThru -Wait
+  Get-Content "$work\kopia.txt" -Raw -Encoding UTF8
+  if ($p.ExitCode) { throw 'kopia' }
+  $copy = Get-ChildItem C:\KopiaPaker -Directory | Select-Object -First 1
+  if ((Get-Content "$($copy.FullName)\Documents\praca.txt") -ne 'wazny plik') { throw 'brak pliku w kopii' }
+  if (Test-Path "$($copy.FullName)\AppData") { throw 'AppData nie powinno być kopiowane' }
 } finally {
   "select vdisk file=`"$vhd`"`ndetach vdisk" | Set-Content "$work\dp2.txt" -Encoding ASCII
   diskpart /s "$work\dp2.txt" | Out-Null
 }
+
+$p = Start-Process $exe -ArgumentList '/drivers', 'C:', "$work\sterowniki.txt" -PassThru -Wait
+Get-Content "$work\sterowniki.txt" -Raw -Encoding UTF8
+if ($p.ExitCode) { throw 'lista sterowników' }
 
 # Zrzut okna z danymi przykładowymi.
 $env:PAKER_DEMO = '1'
