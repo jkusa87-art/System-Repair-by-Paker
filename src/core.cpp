@@ -106,6 +106,7 @@ const ActionInfo ACTIONS[A_COUNT] = {
     {L"sfc", L"Napraw pliki systemowe (SFC)", true, true},
     {L"boot", L"Odbuduj rozruch (bcdboot, z kopią BCD)", true, true},
     {L"wu", L"Zresetuj Windows Update", true, true},
+    {L"profile", L"Napraw uszkodzony profil (logowanie na profil tymczasowy)", true, true},
     {L"revert", L"Cofnij zawieszone aktualizacje", false, true},
     {L"uninstall", L"Odinstaluj ostatnią aktualizację", true, true},
 };
@@ -170,4 +171,43 @@ int pickBootPart(const std::vector<BootPart> &parts, int disk, bool uefi) {
         only = (int)i; count++;
     }
     return count == 1 ? only : -1;
+}
+
+// Tylko sterowniki dodane do Windows (oemNN.inf) – wbudowanych DISM tu nie pokazuje.
+std::vector<Driver> parseDrivers(const std::wstring &out) {
+    std::vector<Driver> all;
+    std::wistringstream in(out); std::wstring line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' ')) line.pop_back();
+        size_t c = line.find(L" : ");
+        if (c == std::wstring::npos) continue;
+        std::wstring k = line.substr(0, c), v = line.substr(c + 3);
+        while (!k.empty() && k.back() == L' ') k.pop_back();
+        if (k == L"Published Name") {
+            std::wstring n = lower(v);
+            // nazwa trafia do wiersza poleceń, więc przyjmujemy tylko oem<liczba>.inf
+            bool ok = n.size() > 7 && n.rfind(L"oem", 0) == 0 && n.substr(n.size() - 4) == L".inf" &&
+                      n.substr(3, n.size() - 7).find_first_not_of(L"0123456789") == std::wstring::npos;
+            all.push_back({ok ? n : L"", L"", L"", L"", L"", 0});
+        }
+        else if (all.empty()) continue;
+        else if (k == L"Original File Name") all.back().original = v;
+        else if (k == L"Class Name") all.back().cls = v;
+        else if (k == L"Provider Name") all.back().provider = v;
+        else if (k == L"Version") all.back().version = v;
+    }
+    std::vector<Driver> good;
+    for (auto &d : all) if (!d.published.empty()) good.push_back(d);
+    return good;
+}
+
+// Bez sterownika kontrolera dysków system nie wystartuje – takich nie usuwamy.
+bool driverProtected(const Driver &d) {
+    std::wstring c = lower(d.cls);
+    return c == L"scsiadapter" || c == L"hdc" || c == L"diskdrive" || c == L"volume" || c == L"system";
+}
+
+bool skipUser(const std::wstring &n) {
+    std::wstring s = lower(n);
+    return s == L"." || s == L".." || s == L"public" || s == L"default" || s == L"default user" || s == L"all users" || s == L"defaultuser0";
 }
