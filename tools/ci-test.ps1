@@ -43,6 +43,11 @@ try {
   Copy-Item C:\Windows\Boot V:\Windows\Boot -Recurse
   Copy-Item C:\Windows\System32\config\BCD-Template V:\Windows\System32\config\
   'x' | Set-Content V:\Windows\System32\config\SYSTEM
+  # bcdboot potrzebuje jeszcze opisów wpisów i plików z System32
+  Copy-Item C:\Windows\System32\Boot V:\Windows\System32\Boot -Recurse
+  Copy-Item C:\Windows\System32\bootstr.dll V:\Windows\System32\
+  New-Item -ItemType Directory -Force V:\Windows\System32\en-US | Out-Null
+  Copy-Item C:\Windows\System32\en-US\bootstr.dll.mui V:\Windows\System32\en-US\
   foreach ($f in 'winload.efi', 'ntoskrnl.exe') { Copy-Item "C:\Windows\System32\$f" V:\Windows\System32\ }
   $esp = Get-Partition -DriveLetter V | ForEach-Object { Get-Partition -DiskNumber $_.DiskNumber } | Where-Object GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
   $espPath = $esp.AccessPaths | Where-Object { $_ -like '\\?\Volume*' } | Select-Object -First 1
