@@ -107,6 +107,13 @@ static std::wstring label(const Volume &v) {
     return L"dysk " + std::to_wstring(v.disk) + L" (bez litery)";
 }
 
+// „C” zamiast „C:” przed dwukropkiem w komunikacie
+static std::wstring head(const Volume &v) {
+    std::wstring s = label(v);
+    if (!s.empty() && s.back() == L':') s.pop_back();
+    return s;
+}
+
 static void checkBootFiles(const std::vector<Volume> &vols, bool uefi, std::vector<Finding> &f) {
     std::wstring store;
     int found = 0;
@@ -147,7 +154,7 @@ static void checkInstall(const Volume &v, const Step &step, std::vector<Finding>
     ULARGE_INTEGER avail, total, freeb;
     if (GetDiskFreeSpaceExW(v.root.c_str(), &avail, &total, &freeb)) {
         bool low = freeb.QuadPart < 10000000000ULL;
-        f.push_back({low ? WARN : OK, L"Aktualizacje", label(v) + L": wolne " + sizeText(freeb.QuadPart) + L".",
+        f.push_back({low ? WARN : OK, L"Aktualizacje", head(v) + L": wolne " + sizeText(freeb.QuadPart) + L".",
                      low ? L"Poniżej 10 GB duże aktualizacje często się nie instalują." : L""});
     }
     if (exists(v.root + L"Windows\\WinSxS\\pending.xml"))
@@ -157,7 +164,7 @@ static void checkInstall(const Volume &v, const Step &step, std::vector<Finding>
     std::wstring out;
     std::wstring target = online ? L"/Online" : L"/Image:\"" + v.root.substr(0, v.root.size() - 1) + L"\\\\\"";
     int code = run(L"Dism.exe", L"/English " + target + L" /Cleanup-Image /CheckHealth", out);
-    checkDism(out, code, label(v), f);
+    checkDism(out, code, head(v), f);
 }
 
 static void checkOnlineUpdates(std::vector<Finding> &f) {
@@ -212,7 +219,7 @@ std::vector<Finding> diagnose(const Step &step) {
     step(L"Szukam partycji i systemów…");
     auto vols = volumes();
     for (auto &v : vols)
-        if (v.locked) f.push_back({WARN, L"System", label(v) + L": partycja zablokowana przez BitLocker.", L"Do sprawdzenia i naprawy potrzebny jest klucz odzyskiwania."});
+        if (v.locked) f.push_back({WARN, L"System", head(v) + L": partycja zablokowana przez BitLocker.", L"Do sprawdzenia i naprawy potrzebny jest klucz odzyskiwania."});
     step(L"Sprawdzam rozruch…");
     checkBootFiles(vols, uefi, f);
     int installs = 0;
