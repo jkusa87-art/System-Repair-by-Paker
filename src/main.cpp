@@ -8,7 +8,7 @@
 #include "sys.h"
 
 #define VERSION L"0.3.0"
-enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, C_ACT = 200 };
+enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE };
 
 static HINSTANCE inst;
@@ -453,6 +453,8 @@ static void openBackup() {
 static void layout() {
     RECT r; GetClientRect(wMain, &r);
     int W = r.right, H = r.bottom;
+    HWND ad = GetDlgItem(wMain, B_AD);          // baner na samym dole (nie ma go w środowisku ratunkowym)
+    if (ad) { MoveWindow(ad, S(12), H - S(36), W - S(24), S(28), TRUE); H -= S(40); }
     MoveWindow(wList, S(12), S(56), W - S(24), H - S(150), TRUE);
     MoveWindow(wHint, S(12), H - S(86), W - S(24), S(52), TRUE);
     MoveWindow(wStatus, S(12), H - S(28), W - S(24), S(20), TRUE);
@@ -472,6 +474,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case B_COPY: openBackup(); break;
         case B_DRV: openDrivers(); break;
         case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=j.kusa87@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
+        case B_AD: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
         case B_REBOOT:
@@ -597,6 +600,11 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         ctl(L"BUTTON", L"Pendrive ratunkowy…", 0, 622, 12, 160, 32, wMain, B_USB);
         ctl(L"BUTTON", L"Uwagi", 0, 790, 12, 60, 32, wMain, B_FEEDBACK);
         ctl(L"BUTTON", L"Strona", 0, 856, 12, 60, 32, wMain, B_SITE);
+        static const wchar_t *const ADS[] = {
+            L"PDF Reader by Paker – czyta każdy PDF  ›", L"Paker by Paker – spakuje wszystko  ›",
+            L"Office by Paker – napisze, policzy i pokaże  ›", L"HardCheck by Paker – sprawdzi sprzęt przed zakupem  ›",
+        };
+        ctl(L"BUTTON", ADS[(GetTickCount64() / 1000) % 4], BS_FLAT, 12, 520, 900, 28, wMain, B_AD);
     }
     wList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 0, 0, 10, 10, wMain, L_LIST);
     ListView_SetExtendedListViewStyle(wList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
