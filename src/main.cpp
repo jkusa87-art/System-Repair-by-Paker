@@ -6,10 +6,11 @@
 #include <string>
 #include <vector>
 #include "sys.h"
+#include "ad.h"
 
-#define VERSION L"0.3.0"
+#define VERSION L"0.3.1"
 enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
-enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE };
+enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD };
 
 static HINSTANCE inst;
 static HWND wMain, wList, wStatus, wHint, wUsb, wCombo, wConfirm, wUsbStatus, wMake, wRefresh;
@@ -450,49 +451,11 @@ static void openBackup() {
     fillBackup();
 }
 
-// baner z innymi programami Paker: nazwa, hasło i przycisk w obwódce na białym pasku
-static void drawAd(const DRAWITEMSTRUCT *d) {
-    static const wchar_t *const ADS[][2] = {
-        {L"PDF Reader by Paker", L"czyta każdy PDF"}, {L"Paker by Paker", L"spakuje wszystko"},
-        {L"Office by Paker", L"napisze, policzy i pokaże"}, {L"HardCheck by Paker", L"sprawdzi sprzęt przed zakupem"},
-    };
-    static const int turn = (int)((GetTickCount64() / 1000) % 4);
-    HDC dc = d->hDC; RECT r = d->rcItem;
-    FillRect(dc, &r, (HBRUSH)GetStockObject(WHITE_BRUSH));
-    RECT line = {r.left, r.top, r.right, r.top + 1};
-    HBRUSH grey = CreateSolidBrush(RGB(215, 215, 220)); FillRect(dc, &line, grey); DeleteObject(grey);
-    LOGFONTW lf; GetObjectW(font, sizeof lf, &lf); lf.lfWeight = FW_BOLD;
-    HFONT bold = CreateFontIndirectW(&lf);
-    SIZE t, x, o;
-    HGDIOBJ old = SelectObject(dc, bold);
-    GetTextExtentPoint32W(dc, ADS[turn][0], lstrlenW(ADS[turn][0]), &t);
-    GetTextExtentPoint32W(dc, L"Zobacz", 6, &o);
-    SelectObject(dc, font);
-    GetTextExtentPoint32W(dc, ADS[turn][1], lstrlenW(ADS[turn][1]), &x);
-    int gap = S(10), pill = o.cx + S(28), h = S(28);
-    int left = (r.right - (t.cx + gap + x.cx + gap + pill)) / 2, top = (r.bottom - h) / 2;
-    SetBkMode(dc, TRANSPARENT);
-    const UINT f = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
-    RECT a = {left, r.top, left + t.cx, r.bottom}; DrawTextW(dc, ADS[turn][0], -1, &a, f);
-    SelectObject(dc, font); SetTextColor(dc, RGB(105, 105, 110));
-    RECT b = {a.right + gap, r.top, a.right + gap + x.cx, r.bottom}; DrawTextW(dc, ADS[turn][1], -1, &b, f);
-    RECT c = {b.right + gap, top, b.right + gap + pill, top + h};
-    HPEN pen = CreatePen(PS_SOLID, S(2), RGB(240, 138, 36));
-    HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-    RoundRect(dc, c.left, c.top, c.right, c.bottom, h, h);
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
-    DrawTextW(dc, L"Zobacz", -1, &c, f | DT_CENTER);
-    if (d->itemState & ODS_FOCUS) { RECT fr = c; InflateRect(&fr, -S(4), -S(4)); DrawFocusRect(dc, &fr); }
-    SelectObject(dc, oldPen); SelectObject(dc, oldBrush); SelectObject(dc, old);
-    DeleteObject(pen); DeleteObject(bold);
-}
-
 static void layout() {
     RECT r; GetClientRect(wMain, &r);
     int W = r.right, H = r.bottom;
     HWND ad = GetDlgItem(wMain, B_AD);          // baner na samym dole (nie ma go w środowisku ratunkowym)
-    if (ad) { MoveWindow(ad, 0, H - S(44), W, S(44), TRUE); H -= S(48); }
+    if (ad && (GetWindowLongW(ad, GWL_STYLE) & WS_VISIBLE)) { MoveWindow(ad, 0, H - S(44), W, S(44), TRUE); H -= S(48); }
     MoveWindow(wList, S(12), S(56), W - S(24), H - S(150), TRUE);
     MoveWindow(wHint, S(12), H - S(86), W - S(24), S(52), TRUE);
     MoveWindow(wStatus, S(12), H - S(28), W - S(24), S(20), TRUE);
@@ -504,7 +467,13 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_SIZE: if (wList) layout(); return 0;
     case WM_DRAWITEM:
         if (w != B_AD) break;
-        drawAd((const DRAWITEMSTRUCT *)l); return TRUE;
+        adDraw((const DRAWITEMSTRUCT *)l, font, dpi); return TRUE;
+    case M_AD: {                                  // pobrano świeżą listę banerów
+        HWND ad = GetDlgItem(h, B_AD);
+        ShowWindow(ad, adReload() ? SW_SHOW : SW_HIDE);
+        layout(); InvalidateRect(ad, NULL, TRUE);
+        return 0;
+    }
     case WM_GETMINMAXINFO: ((MINMAXINFO *)l)->ptMinTrackSize = {S(920), S(420)}; return 0;
     case WM_COMMAND:
         switch (LOWORD(w)) {
@@ -515,7 +484,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case B_COPY: openBackup(); break;
         case B_DRV: openDrivers(); break;
         case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=j.kusa87@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
-        case B_AD: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
+        case B_AD: adOpen(h); break;
         case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
         case B_REBOOT:
@@ -642,6 +611,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         ctl(L"BUTTON", L"Uwagi", 0, 790, 12, 60, 32, wMain, B_FEEDBACK);
         ctl(L"BUTTON", L"Strona", 0, 856, 12, 60, 32, wMain, B_SITE);
         ctl(L"BUTTON", L"", BS_OWNERDRAW, 0, 520, 920, 44, wMain, B_AD);
+        if (!adReload()) ShowWindow(GetDlgItem(wMain, B_AD), SW_HIDE);
+        adStart(wMain, M_AD);
     }
     wList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 0, 0, 10, 10, wMain, L_LIST);
     ListView_SetExtendedListViewStyle(wList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
