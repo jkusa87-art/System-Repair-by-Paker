@@ -3,8 +3,8 @@
 1 ICON "icon.ico"
 1 RT_MANIFEST "app.manifest"
 1 VERSIONINFO
-FILEVERSION 0,3,0,0
-PRODUCTVERSION 0,3,0,0
+FILEVERSION 0,3,1,0
+PRODUCTVERSION 0,3,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -14,9 +14,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "jkusa87-art"
       VALUE "FileDescription", "System Repair by Paker"
-      VALUE "FileVersion", "0.3.0"
+      VALUE "FileVersion", "0.3.1"
       VALUE "ProductName", "System Repair by Paker"
-      VALUE "ProductVersion", "0.3.0"
+      VALUE "ProductVersion", "0.3.1"
       VALUE "LegalCopyright", "jkusa87-art"
     END
   END
@@ -25,3 +25,14 @@ BEGIN
     VALUE "Translation", 0x409, 1200
   END
 END
+
+// ikony do banera (kolejność jak w src/ad.cpp)
+200 RCDATA "banner/paker.png"
+201 RCDATA "banner/pdf-reader.png"
+202 RCDATA "banner/office.png"
+203 RCDATA "banner/pdf-editor.png"
+204 RCDATA "banner/print-to-pdf.png"
+205 RCDATA "banner/qr.png"
+206 RCDATA "banner/wifi-scanner.png"
+207 RCDATA "banner/battery-info.png"
+208 RCDATA "banner/hardcheck.png"
