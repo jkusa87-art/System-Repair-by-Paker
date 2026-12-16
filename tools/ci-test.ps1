@@ -24,6 +24,55 @@ $bcd = bcdedit /store "$work\out\BCD" /enum all | Out-String
 $bcd
 if ($bcd -notmatch 'ramdisk=\[boot\]\\sources\\boot.wim') { throw 'złe BCD' }
 
+# Naprawy na wirtualnym dysku: układ GPT z partycją EFI i "drugim Windows".
+$vhd = "$work\t.vhdx"
+@"
+create vdisk file="$vhd" maximum=1500 type=expandable
+attach vdisk
+convert gpt
+create partition efi size=100
+format fs=fat32 quick label=ESP
+create partition primary
+format fs=ntfs quick label=WIN
+assign letter=V
+exit
+"@ | Set-Content "$work\dp.txt" -Encoding ASCII
+diskpart /s "$work\dp.txt" | Out-Host
+try {
+  New-Item -ItemType Directory -Force V:\Windows\System32\config, V:\Windows\SoftwareDistribution, V:\Windows\System32\catroot2 | Out-Null
+  Copy-Item C:\Windows\Boot V:\Windows\Boot -Recurse
+  Copy-Item C:\Windows\System32\config\BCD-Template V:\Windows\System32\config\
+  'x' | Set-Content V:\Windows\System32\config\SYSTEM
+  foreach ($f in 'winload.efi', 'ntoskrnl.exe') { Copy-Item "C:\Windows\System32\$f" V:\Windows\System32\ }
+  $esp = Get-Partition -DriveLetter V | ForEach-Object { Get-Partition -DiskNumber $_.DiskNumber } | Where-Object GptType -eq '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+  $espPath = $esp.AccessPaths | Where-Object { $_ -like '\\?\Volume*' } | Select-Object -First 1
+  if (-not $espPath) { throw 'brak ścieżki ESP' }
+
+  function Repair($action) {
+    $p = Start-Process $exe -ArgumentList '/repair', $action, 'V:', "$work\$action.txt" -PassThru -Wait
+    Get-Content "$work\$action.txt" -Raw -Encoding UTF8 | Out-Host
+    if ($p.ExitCode) { throw "naprawa $action" }
+  }
+  Repair 'boot'
+  if (-not (Test-Path -LiteralPath "${espPath}EFI\Microsoft\Boot\bootmgfw.efi")) { throw 'brak bootmgfw na ESP' }
+  if (-not (Test-Path -LiteralPath "${espPath}EFI\Microsoft\Boot\BCD")) { throw 'brak BCD na ESP' }
+  # drugi raz: istniejący BCD musi dostać kopię
+  Repair 'boot'
+  if ((Get-Content "$work\boot.txt" -Raw -Encoding UTF8) -notmatch 'Kopia starego BCD') { throw 'brak kopii BCD' }
+  # uszkodzony BCD ma powstać od nowa
+  [IO.File]::WriteAllText("${espPath}EFI\Microsoft\Boot\BCD", 'śmieci')
+  Repair 'boot'
+  if ((Get-Content "$work\boot.txt" -Raw -Encoding UTF8) -notmatch 'od nowa') { throw 'uszkodzony BCD niewykryty' }
+  bcdedit /store "${espPath}EFI\Microsoft\Boot\BCD" /enum all | Out-Host
+  if ($LASTEXITCODE) { throw 'BCD po naprawie nieczytelne' }
+  Repair 'wu'
+  if (Test-Path V:\Windows\SoftwareDistribution) { throw 'SoftwareDistribution nie odsunięty' }
+  Repair 'chkdsk'
+} finally {
+  "select vdisk file=`"$vhd`"`ndetach vdisk" | Set-Content "$work\dp2.txt" -Encoding ASCII
+  diskpart /s "$work\dp2.txt" | Out-Null
+}
+
 # Zrzut okna z danymi przykładowymi.
 $env:PAKER_DEMO = '1'
 $app = Start-Process $exe -PassThru

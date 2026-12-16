@@ -98,3 +98,76 @@ std::wstring reportText(const std::vector<Finding> &f, const std::wstring &when)
     }
     return r;
 }
+
+// Kolejność ma znaczenie: najpierw dysk, potem magazyn składników, potem SFC (korzysta z magazynu).
+const ActionInfo ACTIONS[A_COUNT] = {
+    {L"chkdsk", L"Sprawdź system plików (chkdsk)", true, true},
+    {L"dism", L"Napraw magazyn składników (DISM)", true, false},
+    {L"sfc", L"Napraw pliki systemowe (SFC)", true, true},
+    {L"boot", L"Odbuduj rozruch (bcdboot, z kopią BCD)", true, true},
+    {L"wu", L"Zresetuj Windows Update", true, true},
+    {L"revert", L"Cofnij zawieszone aktualizacje", false, true},
+    {L"uninstall", L"Odinstaluj ostatnią aktualizację", true, true},
+};
+
+// „12/16/2026 1:02 AM” z DISM /English -> liczba do porównania
+static long long dismTime(const std::wstring &s) {
+    int mo, d, y, h, mi; wchar_t ap = 0;
+    if (swscanf(s.c_str(), L"%d/%d/%d %d:%d %lc", &mo, &d, &y, &h, &mi, &ap) < 5) return 0;
+    if (ap == L'P' && h < 12) h += 12;
+    if (ap == L'A' && h == 12) h = 0;
+    return ((((long long)y * 100 + mo) * 100 + d) * 100 + h) * 100 + mi;
+}
+
+std::vector<Package> parsePackages(const std::wstring &out) {
+    std::vector<Package> all;
+    std::wistringstream in(out); std::wstring line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' ')) line.pop_back();
+        size_t c = line.find(L" : ");
+        if (c == std::wstring::npos) continue;
+        std::wstring k = line.substr(0, c), v = line.substr(c + 3);
+        while (!k.empty() && k.back() == L' ') k.pop_back();
+        if (k == L"Package Identity") all.push_back({v, L"", L"", 0});
+        else if (all.empty()) continue;
+        else if (k == L"State") all.back().state = v;
+        else if (k == L"Release Type") all.back().type = v;
+        else if (k == L"Install Time") all.back().when = dismTime(v);
+    }
+    return all;
+}
+
+// Tylko zwykłe aktualizacje – dodatków, sterowników i funkcji nie ruszamy.
+std::wstring latestUpdate(const std::vector<Package> &p) {
+    const Package *best = NULL;
+    for (auto &x : p) {
+        if (x.state != L"Installed" || (x.type != L"Update" && x.type != L"Security Update")) continue;
+        if (lower(x.name).find(L"servicingstack") != std::wstring::npos) continue;
+        if (!best || x.when > best->when) best = &x;
+    }
+    return best ? best->name : L"";
+}
+
+// SFC pisze w UTF-16, reszta narzędzi w stronie kodowej konsoli.
+std::wstring decodeOutput(const std::string &raw, std::wstring (*oem)(const std::string &)) {
+    size_t zeros = 0;
+    for (size_t i = 1; i < raw.size(); i += 2) if (!raw[i]) zeros++;
+    if (raw.size() < 8 || zeros < raw.size() / 4) return oem(raw);
+    std::wstring s;
+    for (size_t i = 0; i + 1 < raw.size(); i += 2) {
+        wchar_t c = (unsigned char)raw[i] | ((unsigned char)raw[i + 1] << 8);
+        if (c && c != 0xFEFF) s += c;
+    }
+    return s;
+}
+
+// Partycja rozruchowa: ta na dysku z Windows; gdy jej brak, tylko jeśli jest dokładnie jedna w komputerze.
+int pickBootPart(const std::vector<BootPart> &parts, int disk, bool uefi) {
+    int only = -1, count = 0;
+    for (size_t i = 0; i < parts.size(); i++) {
+        if (uefi ? !parts[i].esp : !parts[i].active) continue;
+        if (parts[i].disk == disk) return (int)i;
+        only = (int)i; count++;
+    }
+    return count == 1 ? only : -1;
+}
