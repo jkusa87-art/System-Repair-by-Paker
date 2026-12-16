@@ -28,5 +28,18 @@ int main() {
     assert(s.rfind(L"select disk 2\r\nclean", 0) == 0 && s.find(L"size=") == std::wstring::npos && s.find(L"letter=Z") != std::wstring::npos);
     x = d; x.size = 64000000000ULL; assert(diskpartScript(x, L'Y').find(L"size=16000") != std::wstring::npos);
     assert(reportText(f, L"dziś").find(L"[BŁĄD]") != std::wstring::npos);
+    std::wstring pk = L"Package Identity : Old~1\r\nState : Installed\r\nRelease Type : Security Update\r\nInstall Time : 11/3/2026 9:00 PM\r\n\r\n"
+                      L"Package Identity : New~2\r\nState : Installed\r\nRelease Type : Update\r\nInstall Time : 12/1/2026 8:00 AM\r\n\r\n"
+                      L"Package Identity : Lang~3\r\nState : Installed\r\nRelease Type : Language Pack\r\nInstall Time : 12/9/2026 8:00 AM\r\n\r\n"
+                      L"Package Identity : Package_for_ServicingStack~4\r\nState : Installed\r\nRelease Type : Update\r\nInstall Time : 12/9/2026 8:00 AM\r\n";
+    assert(parsePackages(pk).size() == 4 && latestUpdate(parsePackages(pk)) == L"New~2");
+    assert(latestUpdate(parsePackages(L"")).empty());
+    auto oem = [](const std::string &r) { return std::wstring(r.begin(), r.end()); };
+    assert(decodeOutput(std::string("O\0K\0 \0d\0o\0", 10), oem) == L"OK do");
+    assert(decodeOutput("zwykly tekst", oem) == L"zwykly tekst");
+    assert(pickBootPart({{0, true, false}, {1, true, false}}, 1, true) == 1);
+    assert(pickBootPart({{0, true, false}}, 1, true) == 0);
+    assert(pickBootPart({{0, true, false}, {2, true, false}}, 1, true) == -1);
+    assert(pickBootPart({{0, false, true}}, 0, true) == -1 && pickBootPart({{0, false, true}}, 0, false) == 0);
     puts("Testy OK");
 }

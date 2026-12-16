@@ -1,7 +1,5 @@
-Pierwsza wersja:
+- naprawy: odbudowa rozruchu (z kopią BCD), SFC, DISM, reset Windows Update, cofnięcie zawieszonych aktualizacji, odinstalowanie ostatniej poprawki, chkdsk,
+- diagnoza rozruchu i aktualizacji, raport tekstowy,
+- pendrive ratunkowy (UEFI) z WinRE tego komputera. **Pendrive jest kasowany w całości.**
 
-- diagnoza rozruchu (partycja EFI, pliki rozruchowe, BCD) i aktualizacji (DISM, niedokończone operacje, wolne miejsce, usługi) – **bez zmian w systemie**,
-- raport tekstowy,
-- tworzenie pendrive'a ratunkowego (UEFI) z obrazu WinRE tego komputera. **Pendrive jest kasowany w całości.**
-
-Napraw jeszcze nie ma – pojawią się w kolejnych wersjach.
+**Naprawy zmieniają system. Przed użyciem miej kopię ważnych danych i klucz BitLocker, jeśli dysk jest zaszyfrowany.**
