@@ -1,0 +1,10 @@
+#!/bin/sh
+# Testy logiki i zbudowanie SystemRepair.exe (mingw-w64, bez zależności poza systemem).
+set -e
+cd "$(dirname "$0")"
+mkdir -p build
+g++ -std=c++17 -Wall -o build/test src/core.cpp test/test.cpp && build/test
+x86_64-w64-mingw32-windres -I res res/app.rc build/res.o
+x86_64-w64-mingw32-g++ -std=c++17 -Wall -Os -s -static -municode -mwindows -finput-charset=utf-8 \
+  src/main.cpp src/sys.cpp src/core.cpp build/res.o -o build/SystemRepair.exe \
+  -lcomctl32 -lcomdlg32 -lshell32 -lversion -ladvapi32 -lgdi32
