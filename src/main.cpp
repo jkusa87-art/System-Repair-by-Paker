@@ -7,9 +7,9 @@
 #include <vector>
 #include "sys.h"
 
-#define VERSION L"0.2.0"
-enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, C_ACT = 200 };
-enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE };
+#define VERSION L"0.3.0"
+enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, C_ACT = 200 };
+enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE };
 
 static HINSTANCE inst;
 static HWND wMain, wList, wStatus, wHint, wUsb, wCombo, wConfirm, wUsbStatus, wMake, wRefresh;
@@ -37,7 +37,7 @@ static std::wstring now() {
 static void post(HWND to, UINT m, const std::wstring &s) { PostMessageW(to, m, 0, (LPARAM) new std::wstring(s)); }
 static void enable(bool on) {
     busy = !on;
-    for (int id : {B_DIAG, B_REPORT, B_USB, B_FIX, B_REBOOT}) EnableWindow(GetDlgItem(wMain, id), on);
+    for (int id : {B_DIAG, B_REPORT, B_USB, B_FIX, B_COPY, B_DRV, B_REBOOT}) EnableWindow(GetDlgItem(wMain, id), on);
     if (wUsb) for (HWND h : {wCombo, wConfirm, wMake, wRefresh}) EnableWindow(h, on);
 }
 
@@ -251,7 +251,7 @@ static void openFix() {
     if (wFix || busy) return;
     wins = demo ? std::vector<WinInstall>{{L"C:\\", L"Windows 11 (kompilacja 26100) na C:", 0, true}} : installs();
     if (wins.empty()) { MessageBoxW(wMain, L"Nie widzę żadnej instalacji Windows (sprawdź BitLocker i sterowniki dysku).", L"Naprawy", MB_ICONWARNING); return; }
-    RECT r = {0, 0, S(640), S(540)}; AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
+    RECT r = {0, 0, S(640), S(564)}; AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
     RECT o; GetWindowRect(wMain, &o);
     wFix = CreateWindowExW(WS_EX_DLGMODALFRAME, L"PakerFix", L"Naprawy", WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                            o.left + S(100), o.top + S(20), r.right - r.left, r.bottom - r.top, wMain, NULL, inst, NULL);
@@ -260,11 +260,194 @@ static void openFix() {
     SendMessageW(wWin, CB_SETCURSEL, 0, 0);
     for (int a = 0; a < A_COUNT; a++)
         wAct[a] = ctl(L"BUTTON", ACTIONS[a].title, BS_AUTOCHECKBOX, 16, 52 + a * 26, 600, 24, wFix, C_ACT + a);
-    wRun = ctl(L"BUTTON", L"Wykonaj zaznaczone", 0, 16, 240, 180, 30, wFix, B_RUN);
-    wLog = ctl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 16, 282, 608, 244, wFix, E_LOG);
+    wRun = ctl(L"BUTTON", L"Wykonaj zaznaczone", 0, 16, 266, 180, 30, wFix, B_RUN);
+    wLog = ctl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 16, 306, 608, 244, wFix, E_LOG);
     fixLog.clear();
     EnableWindow(wMain, FALSE);
     fixEnable(true);
+}
+
+// ---------------- wspólne dla okien narzędzi ----------------
+static HWND toolWindow(const wchar_t *cls, const wchar_t *title, int width, int height) {
+    RECT r = {0, 0, S(width), S(height)}; AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
+    RECT o; GetWindowRect(wMain, &o);
+    HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, cls, title, WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                             o.left + S(80), o.top + S(30), r.right - r.left, r.bottom - r.top, wMain, NULL, inst, NULL);
+    EnableWindow(wMain, FALSE);
+    return h;
+}
+static void closeTool(HWND &h) { h = NULL; EnableWindow(wMain, TRUE); SetForegroundWindow(wMain); }
+static void appendLog(HWND edit, const std::wstring &s) {
+    std::wstring t = s;
+    while (!t.empty() && (t.back() == L'\n' || t.back() == L'\r')) t.pop_back();
+    t += L"\r\n";
+    int n = GetWindowTextLengthW(edit);
+    SendMessageW(edit, EM_SETSEL, n, n);
+    SendMessageW(edit, EM_REPLACESEL, FALSE, (LPARAM)t.c_str());
+}
+static bool loadInstalls() {
+    wins = demo ? std::vector<WinInstall>{{L"C:\\", L"Windows 11 (kompilacja 26100) na C:", 0, true}} : installs();
+    if (wins.empty()) MessageBoxW(wMain, L"Nie widzę żadnej instalacji Windows (sprawdź BitLocker i sterowniki dysku).", L"System Repair", MB_ICONWARNING);
+    return !wins.empty();
+}
+static void fillInstalls(HWND combo) {
+    for (auto &x : wins) SendMessageW(combo, CB_ADDSTRING, 0, (LPARAM)(x.name + (x.online ? L" (uruchomiony)" : L"")).c_str());
+    SendMessageW(combo, CB_SETCURSEL, 0, 0);
+}
+static int selected(HWND combo) { return (int)SendMessageW(combo, CB_GETCURSEL, 0, 0); }
+
+// ---------------- sterowniki ----------------
+static HWND wDrv, wDWin, wDList, wDStatus, wDRemove;
+static std::vector<Driver> drivers;
+struct DrvJob { WinInstall w; std::vector<Driver> list; bool ok; std::wstring log; };
+
+static void drvEnable(bool on) { enable(on); for (HWND h : {wDWin, wDRemove, wDList}) EnableWindow(h, on); }
+static DWORD WINAPI drvListThread(void *p) {
+    DrvJob *j = (DrvJob *)p;
+    j->ok = listDrivers(j->w, j->list);
+    PostMessageW(wDrv, M_DRVLIST, 0, (LPARAM)j);
+    return 0;
+}
+static DWORD WINAPI drvRemoveThread(void *p) {
+    DrvJob *j = (DrvJob *)p;
+    j->ok = removeDriver(j->w, j->list[0], [j](const std::wstring &t) { j->log += t + L"\n"; });
+    PostMessageW(wDrv, M_DRVDONE, 0, (LPARAM)j);
+    return 0;
+}
+static void loadDrivers() {
+    int i = selected(wDWin);
+    if (i < 0 || i >= (int)wins.size()) return;
+    drivers.clear(); ListView_DeleteAllItems(wDList);
+    drvEnable(false);
+    SetWindowTextW(wDStatus, L"Czytam listę sterowników…");
+    CloseHandle(CreateThread(NULL, 0, drvListThread, new DrvJob{wins[i], {}, false, L""}, 0, NULL));
+}
+static void removeSelected() {
+    int i = selected(wDWin), d = ListView_GetNextItem(wDList, -1, LVNI_SELECTED);
+    if (d < 0 || d >= (int)drivers.size() || i < 0) { MessageBoxW(wDrv, L"Zaznacz sterownik na liście.", L"Sterowniki", MB_ICONINFORMATION); return; }
+    Driver &x = drivers[d];
+    if (driverProtected(x)) { MessageBoxW(wDrv, L"To sterownik potrzebny do startu systemu – nie usunę go.", L"Sterowniki", MB_ICONWARNING); return; }
+    std::wstring q = L"Usunąć sterownik?\n\n" + x.provider + L" – " + x.cls + L"\n" + x.original + L" (" + x.published + L"), wersja " + x.version +
+                     L"\n\nUrządzenie może przestać działać, dopóki nie zainstalujesz innej wersji sterownika.";
+    if (MessageBoxW(wDrv, q.c_str(), L"Sterowniki", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) return;
+    drvEnable(false);
+    SetWindowTextW(wDStatus, L"Usuwam…");
+    CloseHandle(CreateThread(NULL, 0, drvRemoveThread, new DrvJob{wins[i], {x}, false, L""}, 0, NULL));
+}
+static LRESULT CALLBACK drvProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_COMMAND) {
+        if (LOWORD(w) == C_DWIN && HIWORD(w) == CBN_SELCHANGE && !busy) loadDrivers();
+        if (LOWORD(w) == B_DREMOVE && !busy) removeSelected();
+        return 0;
+    }
+    if (m == M_DRVLIST) {
+        DrvJob *j = (DrvJob *)l;
+        drvEnable(true);
+        drivers = j->list;
+        for (size_t i = 0; i < drivers.size(); i++) {
+            Driver &d = drivers[i];
+            std::wstring date = L"–";
+            if (d.installed) {
+                FILETIME ft = {(DWORD)d.installed, (DWORD)(d.installed >> 32)}, local; SYSTEMTIME t;
+                FileTimeToLocalFileTime(&ft, &local); FileTimeToSystemTime(&local, &t);
+                wchar_t b[32]; swprintf(b, 32, L"%04d-%02d-%02d", t.wYear, t.wMonth, t.wDay); date = b;
+            }
+            LVITEMW it = {}; it.mask = LVIF_TEXT; it.iItem = (int)i; it.pszText = (LPWSTR)date.c_str();
+            ListView_InsertItem(wDList, &it);
+            ListView_SetItemText(wDList, (int)i, 1, (LPWSTR)d.cls.c_str());
+            ListView_SetItemText(wDList, (int)i, 2, (LPWSTR)d.provider.c_str());
+            ListView_SetItemText(wDList, (int)i, 3, (LPWSTR)d.original.c_str());
+        }
+        SetWindowTextW(wDStatus, !j->ok ? L"DISM nie podał listy sterowników." : L"Najnowsze na górze. Po nieudanej aktualizacji zacznij od tych z ostatnią datą.");
+        delete j; return 0;
+    }
+    if (m == M_DRVDONE) {
+        DrvJob *j = (DrvJob *)l;
+        drvEnable(true);
+        MessageBoxW(h, ((j->ok ? L"Sterownik usunięty. Uruchom komputer ponownie.\n\n" : L"Nie udało się usunąć.\n\n") + j->log).c_str(), L"Sterowniki", j->ok ? MB_ICONINFORMATION : MB_ICONERROR);
+        delete j; loadDrivers(); return 0;
+    }
+    if (m == WM_CLOSE) { if (!busy) DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { closeTool(wDrv); return 0; }
+    if (m == WM_CTLCOLORSTATIC) { SetBkMode((HDC)w, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
+    return DefWindowProcW(h, m, w, l);
+}
+static void openDrivers() {
+    if (wDrv || busy || !loadInstalls()) return;
+    wDrv = toolWindow(L"PakerDrv", L"Sterowniki dodane do systemu", 700, 480);
+    wDWin = ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 16, 14, 668, 200, wDrv, C_DWIN);
+    fillInstalls(wDWin);
+    wDList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 16, 50, 668, 340, wDrv, L_DRV);
+    ListView_SetExtendedListViewStyle(wDList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    const wchar_t *cols[] = {L"Dodany", L"Rodzaj", L"Producent", L"Plik"};
+    const int widths[] = {100, 130, 220, 190};
+    for (int i = 0; i < 4; i++) {
+        LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = S(widths[i]);
+        ListView_InsertColumn(wDList, i, &c);
+    }
+    wDStatus = ctl(L"STATIC", L"", 0, 16, 398, 668, 34, wDrv, 0);
+    wDRemove = ctl(L"BUTTON", L"Usuń zaznaczony…", 0, 504, 438, 180, 30, wDrv, B_DREMOVE);
+    if (!demo) loadDrivers();
+}
+
+// ---------------- kopia plików ----------------
+static HWND wBak, wBWin, wUser, wTarget, wBRun, wBLog;
+static std::vector<std::wstring> users;
+static std::vector<Target> targets;
+struct BakJob { WinInstall w; std::wstring user, drive; };
+
+static void bakEnable(bool on) { enable(on); for (HWND h : {wBWin, wUser, wTarget, wBRun}) EnableWindow(h, on); }
+static void fillBackup() {
+    SendMessageW(wUser, CB_RESETCONTENT, 0, 0); SendMessageW(wTarget, CB_RESETCONTENT, 0, 0);
+    int i = selected(wBWin);
+    if (i < 0 || i >= (int)wins.size()) return;
+    users = userProfiles(wins[i]); targets = backupTargets(wins[i]);
+    for (auto &u : users) SendMessageW(wUser, CB_ADDSTRING, 0, (LPARAM)u.c_str());
+    for (auto &t : targets) SendMessageW(wTarget, CB_ADDSTRING, 0, (LPARAM)(L"Dysk " + t.root.substr(0, 2) + L" – wolne " + sizeText(t.free)).c_str());
+    SendMessageW(wUser, CB_SETCURSEL, 0, 0);
+}
+static DWORD WINAPI bakThread(void *p) {
+    BakJob *j = (BakJob *)p;
+    bool ok = backupUser(j->w, j->user, j->drive, [](const std::wstring &t) { post(wBak, M_BLOG, t); });
+    delete j;
+    PostMessageW(wBak, M_BDONE, ok, 0);
+    return 0;
+}
+static LRESULT CALLBACK bakProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_COMMAND) {
+        if (LOWORD(w) == C_BWIN && HIWORD(w) == CBN_SELCHANGE && !busy) fillBackup();
+        if (LOWORD(w) == B_BRUN && !busy) {
+            int i = selected(wBWin), u = selected(wUser), t = selected(wTarget);
+            if (i < 0 || u < 0 || t < 0 || u >= (int)users.size() || t >= (int)targets.size()) {
+                MessageBoxW(h, L"Wybierz użytkownika i dysk docelowy. Gdy lista dysków jest pusta, podłącz dysk zewnętrzny i otwórz to okno ponownie.", L"Kopia plików", MB_ICONINFORMATION);
+                return 0;
+            }
+            bakEnable(false);
+            CloseHandle(CreateThread(NULL, 0, bakThread, new BakJob{wins[i], users[u], targets[t].root}, 0, NULL));
+        }
+        return 0;
+    }
+    if (m == M_BLOG) { auto *s = (std::wstring *)l; appendLog(wBLog, *s); delete s; return 0; }
+    if (m == M_BDONE) { bakEnable(true); appendLog(wBLog, w ? L"Zakończono." : L"Zakończono z błędem."); return 0; }
+    if (m == WM_CLOSE) { if (!busy) DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { closeTool(wBak); return 0; }
+    if (m == WM_CTLCOLORSTATIC && (HWND)l != wBLog) { SetBkMode((HDC)w, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
+    return DefWindowProcW(h, m, w, l);
+}
+static void openBackup() {
+    if (wBak || busy || !loadInstalls()) return;
+    wBak = toolWindow(L"PakerBak", L"Kopia plików użytkownika", 600, 420);
+    ctl(L"STATIC", L"System:", 0, 16, 18, 110, 22, wBak, 0);
+    wBWin = ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 14, 454, 200, wBak, C_BWIN);
+    ctl(L"STATIC", L"Użytkownik:", 0, 16, 54, 110, 22, wBak, 0);
+    wUser = ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 50, 454, 200, wBak, C_USER);
+    ctl(L"STATIC", L"Zapisz na:", 0, 16, 90, 110, 22, wBak, 0);
+    wTarget = ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 130, 86, 454, 200, wBak, C_TARGET);
+    ctl(L"STATIC", L"Kopiowany jest folder użytkownika bez AppData. Na pendrive FAT32 nie zmieszczą się pliki większe niż 4 GB.", 0, 16, 122, 568, 40, wBak, 0);
+    wBRun = ctl(L"BUTTON", L"Kopiuj", 0, 16, 168, 140, 30, wBak, B_BRUN);
+    wBLog = ctl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 16, 208, 568, 196, wBak, E_BLOG);
+    fillInstalls(wBWin);
+    fillBackup();
 }
 
 static void layout() {
@@ -279,13 +462,15 @@ static void layout() {
 static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_SIZE: if (wList) layout(); return 0;
-    case WM_GETMINMAXINFO: ((MINMAXINFO *)l)->ptMinTrackSize = {S(780), S(420)}; return 0;
+    case WM_GETMINMAXINFO: ((MINMAXINFO *)l)->ptMinTrackSize = {S(920), S(420)}; return 0;
     case WM_COMMAND:
         switch (LOWORD(w)) {
         case B_DIAG: if (!busy) startDiag(); break;
         case B_REPORT: saveReport(); break;
         case B_USB: openUsb(); break;
         case B_FIX: openFix(); break;
+        case B_COPY: openBackup(); break;
+        case B_DRV: openDrivers(); break;
         case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=j.kusa87@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
         case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
@@ -367,6 +552,24 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         writeUtf8(argv[4], log.empty() ? L"Nie ma takiego systemu lub akcji." : log);
         return ok ? 0 : 1;
     }
+    // SystemRepair.exe /backup <system:> <użytkownik> <dysk:> <log.txt> oraz /drivers <system:> <lista.txt>
+    if ((argc == 6 && lower(argv[1]) == L"/backup") || (argc == 4 && lower(argv[1]) == L"/drivers")) {
+        std::wstring log;
+        auto add = [&](const std::wstring &s) { log += s + L"\r\n"; };
+        bool ok = false;
+        for (auto &w : installs()) {
+            if (lower(w.root.substr(0, 2)) != lower(argv[2])) continue;
+            if (argc == 6) ok = backupUser(w, argv[3], std::wstring(argv[4]) + L"\\", add);
+            else {
+                std::vector<Driver> list;
+                ok = listDrivers(w, list);
+                for (auto &d : list) add(d.published + L" | " + d.cls + L" | " + d.provider + L" | " + d.original + (driverProtected(d) ? L" | chroniony" : L""));
+                add(L"Razem: " + std::to_wstring(list.size()));
+            }
+        }
+        writeUtf8(argv[argc - 1], log);
+        return ok ? 0 : 1;
+    }
     visualStyles();
     INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic);
     HDC dc = GetDC(NULL); dpi = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc);
@@ -378,18 +581,22 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     wc.lpfnWndProc = mainProc; wc.lpszClassName = L"PakerRepair"; RegisterClassW(&wc);
     wc.lpfnWndProc = usbProc; wc.lpszClassName = L"PakerUsb"; RegisterClassW(&wc);
     wc.lpfnWndProc = fixProc; wc.lpszClassName = L"PakerFix"; RegisterClassW(&wc);
+    wc.lpfnWndProc = drvProc; wc.lpszClassName = L"PakerDrv"; RegisterClassW(&wc);
+    wc.lpfnWndProc = bakProc; wc.lpszClassName = L"PakerBak"; RegisterClassW(&wc);
     wMain = CreateWindowExW(0, L"PakerRepair", L"System Repair by Paker " VERSION, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                            S(900), S(560), NULL, NULL, hi, NULL);
+                            S(940), S(560), NULL, NULL, hi, NULL);
     ctl(L"BUTTON", L"Diagnozuj", 0, 12, 12, 120, 32, wMain, B_DIAG);
     ctl(L"BUTTON", L"Napraw…", 0, 140, 12, 110, 32, wMain, B_FIX);
-    ctl(L"BUTTON", L"Zapisz raport", 0, 258, 12, 120, 32, wMain, B_REPORT);
+    ctl(L"BUTTON", L"Kopia plików…", 0, 258, 12, 120, 32, wMain, B_COPY);
+    ctl(L"BUTTON", L"Sterowniki…", 0, 386, 12, 110, 32, wMain, B_DRV);
+    ctl(L"BUTTON", L"Zapisz raport", 0, 504, 12, 110, 32, wMain, B_REPORT);
     if (pe) {
-        ctl(L"BUTTON", L"Wiersz polecenia", 0, 386, 12, 150, 32, wMain, B_CMD);
-        ctl(L"BUTTON", L"Uruchom ponownie", 0, 544, 12, 150, 32, wMain, B_REBOOT);
+        ctl(L"BUTTON", L"Wiersz polecenia", 0, 622, 12, 135, 32, wMain, B_CMD);
+        ctl(L"BUTTON", L"Restart", 0, 765, 12, 90, 32, wMain, B_REBOOT);
     } else {
-        ctl(L"BUTTON", L"Pendrive ratunkowy…", 0, 386, 12, 170, 32, wMain, B_USB);
-        ctl(L"BUTTON", L"Uwagi", 0, 564, 12, 90, 32, wMain, B_FEEDBACK);
-        ctl(L"BUTTON", L"Strona", 0, 662, 12, 90, 32, wMain, B_SITE);
+        ctl(L"BUTTON", L"Pendrive ratunkowy…", 0, 622, 12, 160, 32, wMain, B_USB);
+        ctl(L"BUTTON", L"Uwagi", 0, 790, 12, 60, 32, wMain, B_FEEDBACK);
+        ctl(L"BUTTON", L"Strona", 0, 856, 12, 60, 32, wMain, B_SITE);
     }
     wList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 0, 0, 10, 10, wMain, L_LIST);
     ListView_SetExtendedListViewStyle(wList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -413,7 +620,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     }
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        HWND top = wFix ? wFix : wUsb ? wUsb : wMain;
+        HWND top = wFix ? wFix : wDrv ? wDrv : wBak ? wBak : wUsb ? wUsb : wMain;
         if (!IsDialogMessageW(top, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     return 0;

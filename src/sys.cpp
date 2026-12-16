@@ -2,6 +2,7 @@
 #include <winioctl.h>
 #include <winsvc.h>
 #include <vector>
+#include <algorithm>
 #include "sys.h"
 
 typedef std::function<void(const std::wstring &)> Step;
@@ -467,6 +468,9 @@ static bool findBootPart(const WinInstall &w, Volume &out) {
     return true;
 }
 
+static bool damagedProfiles(HKEY list, std::vector<std::wstring> &sids);
+static bool repairProfiles(const WinInstall &w, const std::function<void(const std::wstring &)> &log);
+
 std::wstring planAction(Action a, const WinInstall &w, std::wstring &why) {
     const ActionInfo &info = ACTIONS[a];
     if (w.online ? !info.online : !info.offline) {
@@ -551,6 +555,7 @@ bool runAction(Action a, const WinInstall &w, const std::wstring &plan, const st
     switch (a) {
     case A_BOOT: return repairBoot(w, log);
     case A_WU: return resetUpdates(w, log);
+    case A_PROFILE: return repairProfiles(w, log);
     case A_CHKDSK: code = run(L"chkdsk.exe", drive + (w.online ? L" /scan" : L" /f /x"), out); break;
     case A_DISM: code = run(L"Dism.exe", L"/English /Online /Cleanup-Image /RestoreHealth", out); break;
     case A_SFC: code = run(L"sfc.exe", w.online ? L"/scannow" : L"/scannow /offbootdir=" + w.root + L" /offwindir=" + w.root + L"Windows", out); break;
@@ -562,5 +567,161 @@ bool runAction(Action a, const WinInstall &w, const std::wstring &plan, const st
     // 3010 = udane, wymaga restartu; chkdsk zwraca 1 po naprawieniu błędów
     bool ok = code == 0 || code == 3010 || (a == A_CHKDSK && code == 1);
     if (!ok) log(L"Kod błędu: " + std::to_wstring(code));
+    return ok;
+}
+
+// ---------------- profil użytkownika ----------------
+
+static const wchar_t *PROFILES = L"Microsoft\\Windows NT\\CurrentVersion\\ProfileList";
+
+// Uszkodzony profil: obok klucza SID leży SID.bak z właściwym folderem użytkownika.
+static bool damagedProfiles(HKEY list, std::vector<std::wstring> &sids) {
+    wchar_t name[256];
+    for (DWORD i = 0;; i++) {
+        DWORD n = 256;
+        LONG e = RegEnumKeyExW(list, i, name, &n, NULL, NULL, NULL, NULL);
+        if (e == ERROR_NO_MORE_ITEMS) return true;
+        if (e) return false;
+        std::wstring s = name;
+        if (s.rfind(L"S-1-5-21-", 0) == 0 && s.size() > 4 && lower(s.substr(s.size() - 4)) == L".bak")
+            sids.push_back(s.substr(0, s.size() - 4));
+    }
+}
+
+static bool fixProfileKeys(const std::wstring &base, const WinInstall &w, const std::function<void(const std::wstring &)> &log) {
+    std::wstring path = base + L"\\" + PROFILES;
+    HKEY list;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, path.c_str(), 0, KEY_ALL_ACCESS | KEY_WOW64_64KEY, &list)) { log(L"Nie można otworzyć listy profili."); return false; }
+    std::vector<std::wstring> sids;
+    bool ok = damagedProfiles(list, sids);
+    if (ok && sids.empty()) log(L"Nie ma uszkodzonych profili – nic nie zmieniono.");
+    if (ok && !sids.empty()) {
+        std::wstring out, backup = w.root + L"Windows\\ProfileList.paker-" + stamp() + L".reg";
+        ok = run(L"reg.exe", L"export \"HKLM\\" + path + L"\" \"" + backup + L"\" /y", out) == 0;
+        if (ok) log(L"Kopia listy profili: " + backup); else log(L"Nie udało się zrobić kopii rejestru – nic nie zmieniono.");
+        for (size_t i = 0; ok && i < sids.size(); i++) {
+            std::wstring sid = sids[i], bak = sid + L".bak", folder;
+            wchar_t val[MAX_PATH]; DWORD n = sizeof val;
+            if (!RegGetValueW(list, bak.c_str(), L"ProfileImagePath", RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND, NULL, val, &n)) folder = val;
+            size_t slash = folder.find_last_of(L'\\');
+            std::wstring user = slash == std::wstring::npos ? L"" : folder.substr(slash + 1);
+            if (user.empty() || !exists(w.root + L"Users\\" + user)) { log(L"Pomijam " + sid + L": folder profilu nie istnieje."); continue; }
+            std::wstring aside = sid + L".paker-" + stamp();
+            HKEY cur;
+            bool had = !RegOpenKeyExW(list, sid.c_str(), 0, KEY_READ, &cur);
+            if (had) { RegCloseKey(cur); ok = !RegRenameKey(list, sid.c_str(), aside.c_str()); }
+            if (ok && RegRenameKey(list, bak.c_str(), sid.c_str())) {
+                ok = false;
+                if (had) RegRenameKey(list, aside.c_str(), sid.c_str());
+            }
+            if (ok) {
+                DWORD zero = 0;
+                RegSetKeyValueW(list, sid.c_str(), L"State", REG_DWORD, &zero, 4);
+                RegSetKeyValueW(list, sid.c_str(), L"RefCount", REG_DWORD, &zero, 4);
+                log(L"Przywrócono profil użytkownika " + user + L".");
+            } else log(L"Nie udało się przywrócić profilu " + user + L".");
+        }
+    }
+    RegCloseKey(list);
+    return ok;
+}
+
+static bool repairProfiles(const WinInstall &w, const std::function<void(const std::wstring &)> &log) {
+    if (w.online) return fixProfileKeys(L"SOFTWARE", w, log);
+    // system, który nie jest uruchomiony: na chwilę ładujemy jego rejestr
+    std::wstring out, key = L"PakerRepairSOFTWARE";
+    if (run(L"reg.exe", L"load HKLM\\" + key + L" \"" + w.root + L"Windows\\System32\\config\\SOFTWARE\"", out)) { log(L"Nie można wczytać rejestru tego systemu."); return false; }
+    bool ok = fixProfileKeys(key, w, log);
+    if (run(L"reg.exe", L"unload HKLM\\" + key, out)) { log(L"Nie udało się zamknąć rejestru – uruchom komputer ponownie."); ok = false; }
+    return ok;
+}
+
+// ---------------- sterowniki ----------------
+
+static unsigned long long infTime(const WinInstall &w, const std::wstring &inf) {
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!GetFileAttributesExW((w.root + L"Windows\\INF\\" + inf).c_str(), GetFileExInfoStandard, &a)) return 0;
+    return ((unsigned long long)a.ftCreationTime.dwHighDateTime << 32) | a.ftCreationTime.dwLowDateTime;
+}
+
+bool listDrivers(const WinInstall &w, std::vector<Driver> &list) {
+    std::wstring out;
+    if (run(L"Dism.exe", L"/English " + imageArg(w) + L" /Get-Drivers /Format:List", out)) return false;
+    list = parseDrivers(out);
+    for (auto &d : list) d.installed = infTime(w, d.published);
+    std::sort(list.begin(), list.end(), [](const Driver &a, const Driver &b) { return a.installed > b.installed; });
+    return true;
+}
+
+bool removeDriver(const WinInstall &w, const Driver &d, const std::function<void(const std::wstring &)> &log) {
+    if (driverProtected(d)) { log(L"Tego sterownika nie usuwam – bez niego system może nie wystartować."); return false; }
+    std::wstring out;
+    int code = w.online ? run(L"pnputil.exe", L"/delete-driver " + d.published + L" /uninstall", out)
+                        : run(L"Dism.exe", L"/English /Image:" + w.root + L" /Remove-Driver /Driver:" + d.published, out);
+    log(tail(out));
+    bool ok = code == 0 || code == 3010;
+    if (!ok) log(L"Kod błędu: " + std::to_wstring(code));
+    return ok;
+}
+
+// ---------------- kopia plików użytkownika ----------------
+
+std::vector<std::wstring> userProfiles(const WinInstall &w) {
+    std::vector<std::wstring> out;
+    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((w.root + L"Users\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return out;
+    do {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && !skipUser(fd.cFileName))
+            out.push_back(fd.cFileName);
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return out;
+}
+
+std::vector<Target> backupTargets(const WinInstall &w) {
+    std::vector<Target> out;
+    for (auto &v : volumes()) {
+        if (v.root.size() != 3 || lower(v.root) == lower(w.root)) continue;
+        if (inWinPE() && towupper(v.root[0]) == L'X') continue;
+        ULARGE_INTEGER avail, total, freeb;
+        if (GetDiskFreeSpaceExW(v.root.c_str(), &avail, &total, &freeb)) out.push_back({v.root, avail.QuadPart});
+    }
+    return out;
+}
+
+static unsigned long long treeSize(const std::wstring &dir, bool top) {
+    unsigned long long sum = 0;
+    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        std::wstring n = fd.cFileName;
+        if (n == L"." || n == L".." || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT && fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (top && lower(n) == L"appdata") continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) sum += treeSize(dir + L"\\" + n, false);
+        else sum += ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return sum;
+}
+
+bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstring &drive, const std::function<void(const std::wstring &)> &log) {
+    bool known = false, target = false;
+    for (auto &u : userProfiles(w)) known |= lower(u) == lower(user);
+    unsigned long long space = 0;
+    for (auto &t : backupTargets(w)) if (lower(t.root) == lower(drive)) { target = true; space = t.free; }
+    if (!known || !target) { log(L"Nie ma takiego użytkownika albo dysku docelowego."); return false; }
+    std::wstring src = w.root + L"Users\\" + user;
+    log(L"Liczę rozmiar plików…");
+    unsigned long long need = treeSize(src, true);
+    log(L"Do skopiowania: " + sizeText(need) + L", wolne na dysku " + drive.substr(0, 2) + L" " + sizeText(space));
+    if (need + 100000000ULL > space) { log(L"Za mało miejsca – nic nie skopiowano."); return false; }
+    std::wstring base = drive + L"KopiaPaker", dest = base + L"\\" + user + L"-" + stamp(), out;
+    CreateDirectoryW(base.c_str(), NULL);
+    if (!CreateDirectoryW(dest.c_str(), NULL)) { log(L"Nie można utworzyć folderu na dysku docelowym."); return false; }
+    log(L"Kopiuję do " + dest + L" (to może długo potrwać)…");
+    // /XJ: bez dowiązań (inaczej pętle w profilu); AppData to ustawienia programów, nie dokumenty
+    int code = run(L"robocopy.exe", L"\"" + src + L"\" \"" + dest + L"\" /E /XJ /R:1 /W:1 /NP /NFL /NDL /XD \"" + src + L"\\AppData\" /UNILOG:\"" + dest + L"-dziennik.txt\"", out);
+    bool ok = code >= 0 && code < 8;
+    log(ok ? L"Kopia gotowa: " + dest : L"Część plików się nie skopiowała – szczegóły w " + dest + L"-dziennik.txt");
     return ok;
 }
