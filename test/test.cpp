@@ -1,3 +1,4 @@
+#include "../src/banners.h"
 #include <cassert>
 #include <cstdio>
 #include "../src/core.h"
@@ -46,5 +47,14 @@ int main() {
     auto list = parseDrivers(dr);
     assert(list.size() == 2 && list[0].published == L"oem3.inf" && !driverProtected(list[0]) && driverProtected(list[1]));
     assert(skipUser(L"Public") && skipUser(L"Default User") && !skipUser(L"Jan"));
+    std::vector<Banner> ads;
+    assert(parseBanners(R"({"banners":[{"id":"system-repair","title":"ja"},{"id":"a","platforms":["web"]},
+        {"id":"b","title":"B ł","text":{"pl":"zażółć","en":"x"},"url":"https://example.com/","icon":"banner/b.png",
+         "image":"https://zle.example/x.png","platforms":["windows"],"nowe":[1,true,null]}]})", "windows", "system-repair", ads));
+    assert(ads.size() == 1 && ads[0].title == "B \xc5\x82" && ads[0].text == "za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87");
+    assert(ads[0].icon == "banner/b.png" && ads[0].image.empty() && ads[0].url == "https://example.com/");
+    assert(parseBanners(R"({"banners":[]})", "windows", "x", ads) && ads.empty());
+    assert(!parseBanners("<html>", "windows", "x", ads) && !parseBanners(R"({"banners":[{)", "windows", "x", ads));
+    assert(cacheName("banner/../a.png") == "banner_.._a.png");
     puts("Testy OK");
 }
