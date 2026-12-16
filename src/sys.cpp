@@ -19,6 +19,13 @@ static bool regDword(HKEY root, const wchar_t *k, const wchar_t *v, DWORD &out) 
 bool inWinPE() { return regKey(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\MiniNT"); }
 
 // Uruchamia narzędzie systemowe z System32, bez okna, i zbiera jego wyjście.
+static std::wstring fromOem(const std::string &raw) {
+    int len = MultiByteToWideChar(CP_OEMCP, 0, raw.data(), (int)raw.size(), NULL, 0);
+    std::wstring s(len, 0);
+    if (len) MultiByteToWideChar(CP_OEMCP, 0, raw.data(), (int)raw.size(), &s[0], len);
+    return s;
+}
+
 static int run(const std::wstring &exe, const std::wstring &args, std::wstring &out) {
     out.clear();
     SECURITY_ATTRIBUTES sa = {sizeof sa, NULL, TRUE};
@@ -40,9 +47,7 @@ static int run(const std::wstring &exe, const std::wstring &args, std::wstring &
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
-    int len = MultiByteToWideChar(CP_OEMCP, 0, raw.data(), (int)raw.size(), NULL, 0);
-    out.resize(len);
-    if (len) MultiByteToWideChar(CP_OEMCP, 0, raw.data(), (int)raw.size(), &out[0], len);
+    out = decodeOutput(raw, fromOem);
     return (int)code;
 }
 
@@ -414,4 +419,148 @@ std::wstring saveToRescueStick(const std::wstring &text) {
         if (writeUtf8(dir + name, text)) return dir + name;
     }
     return L"";
+}
+
+// ---------------- naprawy ----------------
+
+std::vector<WinInstall> installs() {
+    std::vector<WinInstall> out;
+    for (auto &v : volumes()) {
+        // bez litery narzędzia Windows nie mają jak wskazać systemu
+        if (!hasWindows(v) || v.root.size() != 3) continue;
+        std::wstring ver = fileVersion(v.root + L"Windows\\System32\\ntoskrnl.exe");
+        bool online = !inWinPE() && lower(winDir()).rfind(lower(v.root), 0) == 0;
+        out.push_back({v.root, (ver.empty() ? L"Windows" : ver) + L" na " + v.root.substr(0, 2), v.disk, online});
+    }
+    return out;
+}
+
+static std::wstring stamp() {
+    SYSTEMTIME t; GetLocalTime(&t); wchar_t b[32];
+    swprintf(b, 32, L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return b;
+}
+static bool uefiBoot() { FIRMWARE_TYPE t = FirmwareTypeUnknown; GetFirmwareType(&t); return t != FirmwareTypeBios; }
+static std::wstring imageArg(const WinInstall &w) { return w.online ? L"/Online" : L"/Image:" + w.root; }
+// Ostatnie linie wyjścia narzędzia – tam jest wynik.
+static std::wstring tail(const std::wstring &s) {
+    std::vector<std::wstring> lines; std::wstring cur;
+    for (wchar_t c : s + L"\n") {
+        if (c == L'\n' || c == L'\r') {
+            // pomijamy paski postępu
+            if (cur.find_first_not_of(L" \t") != std::wstring::npos && cur.find(L'%') == std::wstring::npos) lines.push_back(cur);
+            cur.clear();
+        } else cur += c;
+    }
+    std::wstring r;
+    for (size_t i = lines.size() > 8 ? lines.size() - 8 : 0; i < lines.size(); i++) r += L"    " + lines[i] + L"\r\n";
+    return r;
+}
+
+static bool findBootPart(const WinInstall &w, Volume &out) {
+    auto vols = volumes();
+    std::vector<BootPart> parts;
+    for (auto &v : vols) parts.push_back({v.disk, v.esp, v.mbrActive});
+    int i = pickBootPart(parts, w.disk, uefiBoot());
+    if (i < 0) return false;
+    out = vols[i];
+    return true;
+}
+
+std::wstring planAction(Action a, const WinInstall &w, std::wstring &why) {
+    const ActionInfo &info = ACTIONS[a];
+    if (w.online ? !info.online : !info.offline) {
+        why = w.online ? L"działa tylko z pendrive'a ratunkowego" : L"działa tylko w uruchomionym Windows";
+        return L"";
+    }
+    if (a == A_BOOT) {
+        Volume v;
+        if (!findBootPart(w, v)) { why = L"nie wiadomo, której partycji rozruchowej użyć"; return L""; }
+        return std::wstring(info.title) + L" na dysku " + std::to_wstring(v.disk);
+    }
+    if (a == A_UNINSTALL) {
+        std::wstring out;
+        if (run(L"Dism.exe", L"/English " + imageArg(w) + L" /Get-Packages /Format:List", out)) { why = L"DISM nie podał listy poprawek"; return L""; }
+        std::wstring p = latestUpdate(parsePackages(out));
+        if (p.empty()) { why = L"nie ma poprawki, którą można odinstalować"; return L""; }
+        return p;   // nazwa pakietu
+    }
+    return info.title;
+}
+
+static bool repairBoot(const WinInstall &w, const std::function<void(const std::wstring &)> &log) {
+    Volume v;
+    if (!findBootPart(w, v)) { log(L"Nie znaleziono partycji rozruchowej."); return false; }
+    bool uefi = uefiBoot(), mounted = false;
+    std::wstring root = v.root;
+    if (root.size() != 3) {          // partycja EFI zwykle nie ma litery – nadajemy na chwilę
+        DWORD used = GetLogicalDrives(); wchar_t letter = 0;
+        for (wchar_t c = L'S'; c <= L'Y'; c++) if (!(used & (1u << (c - L'A')))) { letter = c; break; }
+        root = std::wstring(1, letter) + L":\\";
+        if (!letter || !SetVolumeMountPointW(root.c_str(), v.guid.c_str())) { log(L"Nie można podłączyć partycji rozruchowej."); return false; }
+        mounted = true;
+    }
+    std::wstring bcd = root + (uefi ? L"EFI\\Microsoft\\Boot\\BCD" : L"Boot\\BCD");
+    std::wstring backup = bcd + L".paker-" + stamp(), out;
+    bool moved = false, ok = true;
+    if (exists(bcd)) {
+        // w działającym Windows plik jest zajęty, więc kopię robi bcdedit /export
+        ok = w.online ? run(L"bcdedit.exe", L"/export \"" + backup + L"\"", out) == 0 : copyFile(bcd, backup);
+        if (!ok) log(L"Nie udało się zrobić kopii BCD – przerywam, nic nie zmieniono.");
+        else log(L"Kopia starego BCD: " + backup.substr(3));
+        // uszkodzony BCD trzeba odsunąć, inaczej bcdboot próbuje go dopisywać
+        if (ok && !w.online && run(L"bcdedit.exe", L"/store \"" + bcd + L"\" /enum all", out)) {
+            SetFileAttributesW(bcd.c_str(), FILE_ATTRIBUTE_NORMAL);
+            moved = DeleteFileW(bcd.c_str());
+            log(L"Stary BCD był nieczytelny – powstanie od nowa.");
+        }
+    }
+    if (ok) {
+        std::wstring args = w.root + L"Windows /s " + root.substr(0, 2) + (uefi ? L" /f UEFI" : L" /f BIOS");
+        ok = run(L"bcdboot.exe", args, out) == 0;
+        log(tail(out));
+        if (!ok && moved) { copyFile(backup, bcd); log(L"Przywrócono poprzedni BCD."); }
+    }
+    if (mounted) DeleteVolumeMountPointW(root.c_str());
+    return ok;
+}
+
+static void service(const wchar_t *verb) {
+    for (auto n : {L"wuauserv", L"bits", L"cryptsvc", L"msiserver"}) {
+        std::wstring out;
+        run(L"net.exe", std::wstring(verb) + L" " + n + (std::wstring(verb) == L"stop" ? L" /y" : L""), out);
+    }
+}
+
+static bool resetUpdates(const WinInstall &w, const std::function<void(const std::wstring &)> &log) {
+    if (w.online) service(L"stop");
+    bool ok = true;
+    for (auto dir : {L"Windows\\SoftwareDistribution", L"Windows\\System32\\catroot2"}) {
+        std::wstring from = w.root + dir, to = from + L".paker-" + stamp();
+        if (!exists(from)) continue;
+        if (MoveFileW(from.c_str(), to.c_str())) log(L"Odsunięto " + std::wstring(dir) + L" (kopia: " + to.substr(3) + L")");
+        else { ok = false; log(L"Nie udało się ruszyć " + std::wstring(dir) + L" – usługa może go nadal używać."); }
+    }
+    if (w.online) service(L"start");
+    return ok;
+}
+
+bool runAction(Action a, const WinInstall &w, const std::wstring &plan, const std::function<void(const std::wstring &)> &log) {
+    std::wstring out, drive = w.root.substr(0, 2);
+    int code = 0;
+    switch (a) {
+    case A_BOOT: return repairBoot(w, log);
+    case A_WU: return resetUpdates(w, log);
+    case A_CHKDSK: code = run(L"chkdsk.exe", drive + (w.online ? L" /scan" : L" /f /x"), out); break;
+    case A_DISM: code = run(L"Dism.exe", L"/English /Online /Cleanup-Image /RestoreHealth", out); break;
+    case A_SFC: code = run(L"sfc.exe", w.online ? L"/scannow" : L"/scannow /offbootdir=" + w.root + L" /offwindir=" + w.root + L"Windows", out); break;
+    case A_REVERT: code = run(L"Dism.exe", L"/English " + imageArg(w) + L" /Cleanup-Image /RevertPendingActions", out); break;
+    case A_UNINSTALL: code = run(L"Dism.exe", L"/English " + imageArg(w) + L" /Remove-Package /PackageName:" + plan + L" /NoRestart", out); break;
+    default: return false;
+    }
+    log(tail(out));
+    // 3010 = udane, wymaga restartu; chkdsk zwraca 1 po naprawieniu błędów
+    bool ok = code == 0 || code == 3010 || (a == A_CHKDSK && code == 1);
+    if (!ok) log(L"Kod błędu: " + std::to_wstring(code));
+    return ok;
 }

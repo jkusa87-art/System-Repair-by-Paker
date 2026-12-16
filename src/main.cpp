@@ -7,12 +7,15 @@
 #include <vector>
 #include "sys.h"
 
-#define VERSION L"0.1.0"
-enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH };
-enum { M_STEP = WM_APP + 1, M_DIAG, M_USB };
+#define VERSION L"0.2.0"
+enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, C_ACT = 200 };
+enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE };
 
 static HINSTANCE inst;
 static HWND wMain, wList, wStatus, wHint, wUsb, wCombo, wConfirm, wUsbStatus, wMake, wRefresh;
+static HWND wFix, wWin, wLog, wRun, wAct[A_COUNT];
+static std::vector<WinInstall> wins;
+static std::wstring fixLog;
 static HFONT font;
 static std::vector<Finding> findings;
 static std::vector<UsbDisk> disks;
@@ -34,7 +37,7 @@ static std::wstring now() {
 static void post(HWND to, UINT m, const std::wstring &s) { PostMessageW(to, m, 0, (LPARAM) new std::wstring(s)); }
 static void enable(bool on) {
     busy = !on;
-    for (int id : {B_DIAG, B_REPORT, B_USB, B_REBOOT}) EnableWindow(GetDlgItem(wMain, id), on);
+    for (int id : {B_DIAG, B_REPORT, B_USB, B_FIX, B_REBOOT}) EnableWindow(GetDlgItem(wMain, id), on);
     if (wUsb) for (HWND h : {wCombo, wConfirm, wMake, wRefresh}) EnableWindow(h, on);
 }
 
@@ -153,6 +156,117 @@ static void openUsb() {
     refreshDisks();
 }
 
+// ---------------- okno napraw ----------------
+struct Fix { WinInstall w; std::vector<std::pair<Action, std::wstring>> steps; std::wstring skipped; };
+
+static void addLog(const std::wstring &s) {
+    std::wstring t = s;
+    while (!t.empty() && (t.back() == L'\n' || t.back() == L'\r')) t.pop_back();
+    t += L"\r\n";
+    fixLog += t;
+    int n = GetWindowTextLengthW(wLog);
+    SendMessageW(wLog, EM_SETSEL, n, n);
+    SendMessageW(wLog, EM_REPLACESEL, FALSE, (LPARAM)t.c_str());
+}
+static DWORD WINAPI planThread(void *p) {
+    Fix *f = (Fix *)p;
+    std::vector<std::pair<Action, std::wstring>> ready;
+    for (auto &s : f->steps) {
+        std::wstring why, plan = planAction(s.first, f->w, why);
+        if (plan.empty()) f->skipped += std::wstring(ACTIONS[s.first].title) + L": " + why + L"\r\n";
+        else ready.push_back({s.first, plan});
+    }
+    f->steps = ready;
+    PostMessageW(wFix, M_FIXPLAN, 0, (LPARAM)f);
+    return 0;
+}
+static DWORD WINAPI fixThread(void *p) {
+    Fix *f = (Fix *)p;
+    int failed = 0;
+    for (auto &s : f->steps) {
+        post(wFix, M_FIXLOG, L"▶ " + std::wstring(ACTIONS[s.first].title) + L"… (to może potrwać)");
+        bool ok = runAction(s.first, f->w, s.second, [](const std::wstring &t) { post(wFix, M_FIXLOG, t); });
+        failed += !ok;
+        post(wFix, M_FIXLOG, ok ? L"✔ gotowe" : L"✖ nie udało się");
+    }
+    delete f;
+    PostMessageW(wFix, M_FIXDONE, failed, 0);
+    return 0;
+}
+static void fixEnable(bool on) {
+    enable(on);
+    for (HWND h : {wWin, wRun}) EnableWindow(h, on);
+    int i = (int)SendMessageW(wWin, CB_GETCURSEL, 0, 0);
+    bool online = i >= 0 && i < (int)wins.size() && wins[i].online;
+    for (int a = 0; a < A_COUNT; a++) {
+        bool can = i >= 0 && (online ? ACTIONS[a].online : ACTIONS[a].offline);
+        EnableWindow(wAct[a], on && can);
+        if (!can) SendMessageW(wAct[a], BM_SETCHECK, BST_UNCHECKED, 0);
+    }
+}
+static void startFix() {
+    int i = (int)SendMessageW(wWin, CB_GETCURSEL, 0, 0);
+    if (i < 0 || i >= (int)wins.size()) return;
+    Fix *f = new Fix{wins[i], {}, L""};
+    for (int a = 0; a < A_COUNT; a++)
+        if (SendMessageW(wAct[a], BM_GETCHECK, 0, 0) == BST_CHECKED) f->steps.push_back({(Action)a, L""});
+    if (f->steps.empty()) { MessageBoxW(wFix, L"Zaznacz przynajmniej jedną naprawę.", L"Naprawy", MB_ICONINFORMATION); delete f; return; }
+    fixEnable(false);
+    addLog(L"Przygotowuję…");
+    CloseHandle(CreateThread(NULL, 0, planThread, f, 0, NULL));
+}
+static void confirmFix(Fix *f) {
+    if (!f->skipped.empty()) addLog(L"Pominięte:\r\n" + f->skipped);
+    if (f->steps.empty()) { delete f; fixEnable(true); return; }
+    std::wstring q = L"System: " + f->w.name + L"\n\nZostanie wykonane:\n";
+    for (auto &s : f->steps)
+        q += L"• " + std::wstring(ACTIONS[s.first].title) + (s.first == A_UNINSTALL ? L":\n   " + s.second : L"") + L"\n";
+    q += L"\nTe operacje zmieniają system. Miej kopię ważnych danych, a przy zaszyfrowanym dysku – klucz BitLocker.\n\nKontynuować?";
+    if (MessageBoxW(wFix, q.c_str(), L"Naprawy", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+        addLog(L"Anulowano – nic nie zmieniono."); delete f; fixEnable(true); return;
+    }
+    addLog(f->w.name + L", " + now());
+    CloseHandle(CreateThread(NULL, 0, fixThread, f, 0, NULL));
+}
+static LRESULT CALLBACK fixProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_COMMAND) {
+        if (LOWORD(w) == B_RUN && !busy) startFix();
+        if (LOWORD(w) == C_WIN && HIWORD(w) == CBN_SELCHANGE) fixEnable(true);
+        return 0;
+    }
+    if (m == M_FIXLOG) { auto *s = (std::wstring *)l; addLog(*s); delete s; return 0; }
+    if (m == M_FIXPLAN) { confirmFix((Fix *)l); return 0; }
+    if (m == M_FIXDONE) {
+        addLog(w ? L"Zakończono, nieudane kroki: " + std::to_wstring(w) + L"." : L"Zakończono. Uruchom komputer ponownie i zrób diagnozę.");
+        if (pe) saveToRescueStick(fixLog);
+        fixEnable(true);
+        return 0;
+    }
+    if (m == WM_CLOSE) { if (!busy) DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { wFix = NULL; EnableWindow(wMain, TRUE); SetForegroundWindow(wMain); return 0; }
+    if (m == WM_CTLCOLORSTATIC && (HWND)l != wLog) { SetBkMode((HDC)w, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE); }
+    return DefWindowProcW(h, m, w, l);
+}
+static void openFix() {
+    if (wFix || busy) return;
+    wins = demo ? std::vector<WinInstall>{{L"C:\\", L"Windows 11 (kompilacja 26100) na C:", 0, true}} : installs();
+    if (wins.empty()) { MessageBoxW(wMain, L"Nie widzę żadnej instalacji Windows (sprawdź BitLocker i sterowniki dysku).", L"Naprawy", MB_ICONWARNING); return; }
+    RECT r = {0, 0, S(640), S(540)}; AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
+    RECT o; GetWindowRect(wMain, &o);
+    wFix = CreateWindowExW(WS_EX_DLGMODALFRAME, L"PakerFix", L"Naprawy", WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+                           o.left + S(100), o.top + S(20), r.right - r.left, r.bottom - r.top, wMain, NULL, inst, NULL);
+    wWin = ctl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, 16, 14, 608, 200, wFix, C_WIN);
+    for (auto &x : wins) SendMessageW(wWin, CB_ADDSTRING, 0, (LPARAM)(x.name + (x.online ? L" (uruchomiony)" : L"")).c_str());
+    SendMessageW(wWin, CB_SETCURSEL, 0, 0);
+    for (int a = 0; a < A_COUNT; a++)
+        wAct[a] = ctl(L"BUTTON", ACTIONS[a].title, BS_AUTOCHECKBOX, 16, 52 + a * 26, 600, 24, wFix, C_ACT + a);
+    wRun = ctl(L"BUTTON", L"Wykonaj zaznaczone", 0, 16, 240, 180, 30, wFix, B_RUN);
+    wLog = ctl(L"EDIT", L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 16, 282, 608, 244, wFix, E_LOG);
+    fixLog.clear();
+    EnableWindow(wMain, FALSE);
+    fixEnable(true);
+}
+
 static void layout() {
     RECT r; GetClientRect(wMain, &r);
     int W = r.right, H = r.bottom;
@@ -171,6 +285,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case B_DIAG: if (!busy) startDiag(); break;
         case B_REPORT: saveReport(); break;
         case B_USB: openUsb(); break;
+        case B_FIX: openFix(); break;
         case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=j.kusa87@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
         case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
@@ -236,6 +351,22 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         writeUtf8(std::wstring(argv[3]) + L"\\wynik.txt", e.empty() ? L"OK" : e);
         return e.empty() ? 0 : 1;
     }
+    // SystemRepair.exe /repair <akcja> <litera:> <log.txt> – jedna naprawa bez okna.
+    if (argc == 5 && lower(argv[1]) == L"/repair") {
+        std::wstring log, why;
+        auto add = [&](const std::wstring &s) { log += s + L"\r\n"; };
+        bool ok = false;
+        for (auto &w : installs()) {
+            if (lower(w.root.substr(0, 2)) != lower(argv[3])) continue;
+            for (int a = 0; a < A_COUNT; a++) {
+                if (lower(argv[2]) != ACTIONS[a].cli) continue;
+                std::wstring plan = planAction((Action)a, w, why);
+                if (plan.empty()) add(why); else { add(plan); ok = runAction((Action)a, w, plan, add); }
+            }
+        }
+        writeUtf8(argv[4], log.empty() ? L"Nie ma takiego systemu lub akcji." : log);
+        return ok ? 0 : 1;
+    }
     visualStyles();
     INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic);
     HDC dc = GetDC(NULL); dpi = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc);
@@ -246,17 +377,19 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     wc.hIcon = LoadIconW(hi, MAKEINTRESOURCEW(1));
     wc.lpfnWndProc = mainProc; wc.lpszClassName = L"PakerRepair"; RegisterClassW(&wc);
     wc.lpfnWndProc = usbProc; wc.lpszClassName = L"PakerUsb"; RegisterClassW(&wc);
+    wc.lpfnWndProc = fixProc; wc.lpszClassName = L"PakerFix"; RegisterClassW(&wc);
     wMain = CreateWindowExW(0, L"PakerRepair", L"System Repair by Paker " VERSION, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                             S(900), S(560), NULL, NULL, hi, NULL);
     ctl(L"BUTTON", L"Diagnozuj", 0, 12, 12, 120, 32, wMain, B_DIAG);
-    ctl(L"BUTTON", L"Zapisz raport", 0, 140, 12, 120, 32, wMain, B_REPORT);
+    ctl(L"BUTTON", L"Napraw…", 0, 140, 12, 110, 32, wMain, B_FIX);
+    ctl(L"BUTTON", L"Zapisz raport", 0, 258, 12, 120, 32, wMain, B_REPORT);
     if (pe) {
-        ctl(L"BUTTON", L"Wiersz polecenia", 0, 268, 12, 150, 32, wMain, B_CMD);
-        ctl(L"BUTTON", L"Uruchom ponownie", 0, 426, 12, 150, 32, wMain, B_REBOOT);
+        ctl(L"BUTTON", L"Wiersz polecenia", 0, 386, 12, 150, 32, wMain, B_CMD);
+        ctl(L"BUTTON", L"Uruchom ponownie", 0, 544, 12, 150, 32, wMain, B_REBOOT);
     } else {
-        ctl(L"BUTTON", L"Pendrive ratunkowy…", 0, 268, 12, 170, 32, wMain, B_USB);
-        ctl(L"BUTTON", L"Uwagi", 0, 446, 12, 90, 32, wMain, B_FEEDBACK);
-        ctl(L"BUTTON", L"Strona", 0, 544, 12, 90, 32, wMain, B_SITE);
+        ctl(L"BUTTON", L"Pendrive ratunkowy…", 0, 386, 12, 170, 32, wMain, B_USB);
+        ctl(L"BUTTON", L"Uwagi", 0, 564, 12, 90, 32, wMain, B_FEEDBACK);
+        ctl(L"BUTTON", L"Strona", 0, 662, 12, 90, 32, wMain, B_SITE);
     }
     wList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 0, 0, 10, 10, wMain, L_LIST);
     ListView_SetExtendedListViewStyle(wList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -280,7 +413,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     }
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        HWND top = wUsb ? wUsb : wMain;
+        HWND top = wFix ? wFix : wUsb ? wUsb : wMain;
         if (!IsDialogMessageW(top, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     return 0;
