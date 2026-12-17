@@ -7,8 +7,15 @@
 #include <vector>
 #include "sys.h"
 #include "ad.h"
+#include "i18n.h"
 
-#define VERSION L"0.3.1"
+// Tłumaczenie tekstów interfejsu (język systemu, w razie braku angielski).
+static inline int msgTr(HWND h, const wchar_t *t, const wchar_t *c, UINT f) { return ::MessageBoxW(h, trs(t).c_str(), trs(c).c_str(), f); }
+static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW(h, trs(t).c_str()); }
+#define MessageBoxW msgTr
+#define SetWindowTextW setTextTr
+
+#define VERSION L"0.3.2"
 enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD };
 
@@ -26,7 +33,7 @@ static int dpi = 96;
 static int S(int v) { return MulDiv(v, dpi, 96); }
 
 static HWND ctl(const wchar_t *cls, const wchar_t *text, DWORD style, int x, int y, int w, int h, HWND parent, int id) {
-    HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), parent, (HMENU)(INT_PTR)id, inst, NULL);
+    HWND c = CreateWindowExW(0, cls, trl(text), WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), parent, (HMENU)(INT_PTR)id, inst, NULL);
     SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
     return c;
 }
@@ -52,10 +59,10 @@ static void fill() {
     ListView_DeleteAllItems(wList);
     for (size_t i = 0; i < findings.size(); i++) {
         LVITEMW it = {}; it.mask = LVIF_TEXT | LVIF_PARAM; it.iItem = (int)i; it.lParam = findings[i].level;
-        it.pszText = (LPWSTR)names[findings[i].level];
+        it.pszText = (LPWSTR)trl(names[findings[i].level]);
         ListView_InsertItem(wList, &it);
-        ListView_SetItemText(wList, (int)i, 1, (LPWSTR)findings[i].area.c_str());
-        ListView_SetItemText(wList, (int)i, 2, (LPWSTR)findings[i].text.c_str());
+        ListView_SetItemText(wList, (int)i, 1, (LPWSTR)trl(findings[i].area.c_str()));
+        { static std::wstring tt; tt = trs(findings[i].text); ListView_SetItemText(wList, (int)i, 2, (LPWSTR)tt.c_str()); }
     }
 }
 static void startDiag() {
@@ -272,7 +279,7 @@ static void openFix() {
 static HWND toolWindow(const wchar_t *cls, const wchar_t *title, int width, int height) {
     RECT r = {0, 0, S(width), S(height)}; AdjustWindowRect(&r, WS_CAPTION | WS_SYSMENU, FALSE);
     RECT o; GetWindowRect(wMain, &o);
-    HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, cls, title, WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+    HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME, cls, trl(title), WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
                              o.left + S(80), o.top + S(30), r.right - r.left, r.bottom - r.top, wMain, NULL, inst, NULL);
     EnableWindow(wMain, FALSE);
     return h;
@@ -383,7 +390,7 @@ static void openDrivers() {
     const wchar_t *cols[] = {L"Dodany", L"Rodzaj", L"Producent", L"Plik"};
     const int widths[] = {100, 130, 220, 190};
     for (int i = 0; i < 4; i++) {
-        LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = S(widths[i]);
+        LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)trl(cols[i]); c.cx = S(widths[i]);
         ListView_InsertColumn(wDList, i, &c);
     }
     wDStatus = ctl(L"STATIC", L"", 0, 16, 398, 668, 34, wDrv, 0);
@@ -619,7 +626,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     const wchar_t *cols[] = {L"Stan", L"Obszar", L"Co wykryto"};
     const int widths[] = {70, 110, 500};
     for (int i = 0; i < 3; i++) {
-        LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)cols[i]; c.cx = S(widths[i]);
+        LVCOLUMNW c = {}; c.mask = LVCF_TEXT | LVCF_WIDTH; c.pszText = (LPWSTR)trl(cols[i]); c.cx = S(widths[i]);
         ListView_InsertColumn(wList, i, &c);
     }
     wHint = ctl(L"STATIC", L"", 0, 0, 0, 10, 10, wMain, 0);
