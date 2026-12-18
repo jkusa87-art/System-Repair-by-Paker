@@ -1,3 +1,8 @@
+**0.3.5 – bezpieczna aktualizacja**
+
+- Instalator i deinstalator nie przerywają działającej naprawy. Zamknij System Repair po zakończeniu bieżących operacji i ponów aktualizację.
+- Deinstalacja nie usuwa rekursywnie katalogu z potencjalnymi plikami użytkownika.
+
 **0.3.4 – poprawki bezpieczeństwa**
 
 - Weryfikacja tożsamości pendrive’a, układu partycji i docelowego woluminu; blokada niejednoznacznych urządzeń.

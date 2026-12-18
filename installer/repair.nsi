@@ -32,6 +32,9 @@ VIAddVersionKey "CompanyName" "Paker"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
+!include "StrFunc.nsh"
+${StrStr}
+${UnStrStr}
 
 !define MUI_ICON "icon.ico"
 !define MUI_UNICON "icon.ico"
@@ -233,9 +236,23 @@ FunctionEnd
 Section "Program" SecMain
   SectionIn RO
   SetShellVarContext all
-  ; zamknij działającą wersję (aktualizacja)
-  nsExec::Exec 'taskkill /im "${EXE}" /f'
-  Sleep 400
+  ; Nie przerywaj naprawy systemu. Sprawdź również proces CLI bez okna.
+  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq ${EXE}" /FO CSV /NH'
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+    IfSilent +2
+    MessageBox MB_ICONSTOP "Nie mozna sprawdzic procesow / Cannot check running processes."
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ${StrStr} $2 $1 "${EXE}"
+  ${If} $2 != ""
+    IfSilent +2
+    MessageBox MB_ICONEXCLAMATION "Zamknij System Repair po zakonczeniu naprawy. / Close System Repair after the repair finishes."
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
   ; folder instalacji zawsze kończy się na „System Repair by Paker” – odinstalowanie nie usunie cudzych plików
   ${GetFileName} "$INSTDIR" $0
   ${If} $0 != "System Repair by Paker"
@@ -293,19 +310,31 @@ FunctionEnd
 
 Section "Uninstall"
   SetShellVarContext all
-  nsExec::Exec 'taskkill /im "${EXE}" /f'
-  Sleep 300
+  ; Odinstalowanie nie może przerwać trwającej naprawy.
+  nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq ${EXE}" /FO CSV /NH'
+  Pop $0
+  Pop $1
+  ${If} $0 != "0"
+    IfSilent +2
+    MessageBox MB_ICONSTOP "Nie mozna sprawdzic procesow / Cannot check running processes."
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
+  ${UnStrStr} $2 $1 "${EXE}"
+  ${If} $2 != ""
+    IfSilent +2
+    MessageBox MB_ICONEXCLAMATION "Zamknij System Repair po zakonczeniu naprawy. / Close System Repair after the repair finishes."
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${EXE}"
   DeleteRegKey HKLM "Software\Paker\SystemRepair"
   Delete "$SMPROGRAMS\System Repair by Paker.lnk"
-  ${un.GetFileName} "$INSTDIR" $0
-  ${If} $0 == "System Repair by Paker"
-    RMDir /r "$INSTDIR"
-  ${Else}
-    Delete "$INSTDIR\${EXE}"
-    Delete "$INSTDIR\Odinstaluj.exe"
-    RMDir "$INSTDIR"
-  ${EndIf}
+  ; Usuń tylko pliki instalatora; dokumenty lub inne pliki użytkownika pozostaw.
+  Delete "$INSTDIR\${EXE}"
+  Delete "$INSTDIR\license.txt"
+  Delete "$INSTDIR\Odinstaluj.exe"
+  RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINSTKEY}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
