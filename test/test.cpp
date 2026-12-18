@@ -18,13 +18,19 @@ int main() {
     checkDism(L"Error: 87", 87, L"C:", f); assert(f.back().level == INFO);
 
     std::wstring why;
-    UsbDisk d{2, 16000000000ULL, true, false, false, L"Kingston", L"X"};
+    UsbDisk d{2, 16000000000ULL, true, false, false, L"Kingston", L"X", true, false};
     assert(usbAllowed(d, why));
     UsbDisk x = d; x.usb = false; assert(!usbAllowed(x, why));
     x = d; x.system = true; assert(!usbAllowed(x, why));
     x = d; x.hasWindows = true; assert(!usbAllowed(x, why));
     x = d; x.size = 1000000000ULL; assert(!usbAllowed(x, why));
     x = d; x.size = 1000000000000ULL; assert(!usbAllowed(x, why));
+    x = d; x.serial.clear(); assert(!usbAllowed(x, why) && !sameUsbDisk(d, x));
+    x = d; x.layoutKnown = false; assert(!usbAllowed(x, why));
+    x = d; x.protectedLayout = true; assert(!usbAllowed(x, why));
+    x = d; x.name = L"Other"; assert(!sameUsbDisk(d, x));
+    x = d; x.serial = L"Y"; assert(!sameUsbDisk(d, x));
+    assert(sameUsbDisk(d, d) && diskpartScript(d, L'C').empty());
     std::wstring s = diskpartScript(d, L'Z');
     assert(s.rfind(L"select disk 2\r\nclean", 0) == 0 && s.find(L"size=") == std::wstring::npos && s.find(L"letter=Z") != std::wstring::npos);
     x = d; x.size = 64000000000ULL; assert(diskpartScript(x, L'Y').find(L"size=16000") != std::wstring::npos);
@@ -39,8 +45,10 @@ int main() {
     assert(decodeOutput(std::string("O\0K\0 \0d\0o\0", 10), oem) == L"OK do");
     assert(decodeOutput("zwykly tekst", oem) == L"zwykly tekst");
     assert(pickBootPart({{0, true, false}, {1, true, false}}, 1, true) == 1);
-    assert(pickBootPart({{0, true, false}}, 1, true) == 0);
+    assert(pickBootPart({{0, true, false}}, 1, true) == -1);
     assert(pickBootPart({{0, true, false}, {2, true, false}}, 1, true) == -1);
+    assert(pickBootPart({{1, true, false}, {1, true, false}}, 1, true) == -1);
+    assert(pickBootPart({{-1, true, false}}, -1, true) == -1);
     assert(pickBootPart({{0, false, true}}, 0, true) == -1 && pickBootPart({{0, false, true}}, 0, false) == 0);
     std::wstring dr = L"Published Name : oem3.inf\r\nOriginal File Name : nv.inf\r\nClass Name : Display\r\nProvider Name : NVIDIA\r\nVersion : 1.2\r\n\r\n"
                       L"Published Name : oem4.inf\r\nClass Name : SCSIAdapter\r\n\r\nPublished Name : oem5.inf & del\r\n";

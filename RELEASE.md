@@ -1,3 +1,10 @@
+**0.3.4 – poprawki bezpieczeństwa**
+
+- Weryfikacja tożsamości pendrive’a, układu partycji i docelowego woluminu; blokada niejednoznacznych urządzeń.
+- Naprawa BCD wyłącznie na jednoznacznej partycji wybranego dysku, weryfikacja instalacji i raportowanie nieudanego przywracania.
+- Kopie użytkownika tylko na innym dysku.
+- Poprawiona wersja pliku EXE i sumy SHA-256.
+
 - naprawa uszkodzonego profilu, kopia plików użytkownika, usuwanie sterownika po nieudanej aktualizacji,
 - naprawy: odbudowa rozruchu (z kopią BCD), SFC, DISM, reset Windows Update, cofnięcie zawieszonych aktualizacji, odinstalowanie ostatniej poprawki, chkdsk,
 - diagnoza rozruchu i aktualizacji, raport tekstowy,

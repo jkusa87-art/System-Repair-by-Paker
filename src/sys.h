@@ -5,7 +5,7 @@
 
 bool inWinPE();
 std::vector<Finding> diagnose(const std::function<void(const std::wstring &)> &step);
-struct WinInstall { std::wstring root, name; int disk; bool online; };
+struct WinInstall { std::wstring root, name; int disk; bool online; std::wstring guid; };
 std::vector<WinInstall> installs();
 // Opis tego, co zostanie zrobione (np. nazwa odinstalowywanej poprawki); puste = nie da się, powód w why.
 std::wstring planAction(Action a, const WinInstall &w, std::wstring &why);
