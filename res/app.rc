@@ -14,9 +14,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "jkusa87-art"
       VALUE "FileDescription", "System Repair by Paker"
-      VALUE "FileVersion", "0.3.5"
+      VALUE "FileVersion", "0.3.6"
       VALUE "ProductName", "System Repair by Paker"
-      VALUE "ProductVersion", "0.3.5"
+      VALUE "ProductVersion", "0.3.6"
       VALUE "LegalCopyright", "jkusa87-art"
     END
   END

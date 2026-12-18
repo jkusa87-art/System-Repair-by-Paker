@@ -1,3 +1,7 @@
+**0.3.6 – nowa animowana ikona**
+
+Nowa ikona programu i animowany ekran powitalny instalatora. Bez zmian w naprawach.
+
 **0.3.5 – bezpieczna aktualizacja**
 
 - Instalator i deinstalator nie przerywają działającej naprawy. Zamknij System Repair po zakończeniu bieżących operacji i ponów aktualizację.
