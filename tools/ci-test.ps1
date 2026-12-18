@@ -115,5 +115,22 @@ $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
 $img.Save("$PWD\shots\okno.png")
+# Aktualizacja nie może wymusić zakończenia działającej naprawy.
+$setup = (Resolve-Path build\SystemRepair-Setup.exe).Path
+$blocked = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+if ($blocked.ExitCode -ne 2 -or !(Get-Process -Id $app.Id -ErrorAction SilentlyContinue)) { throw 'instalator nie ochronił działającego procesu' }
 Stop-Process -Id $app.Id
+Remove-Item Env:PAKER_DEMO
+$p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+if ($p.ExitCode) { throw "instalacja: $($p.ExitCode)" }
+$reg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PakerSystemRepair'
+if ($reg.DisplayVersion -ne (Get-Item $exe).VersionInfo.ProductVersion) { throw 'niepoprawna wersja instalatora w rejestrze' }
+$dir = $reg.InstallLocation
+if (!(Test-Path "$dir\SystemRepair.exe")) { throw 'brak zainstalowanego EXE' }
+'ważne dane' | Set-Content "$dir\plik-uzytkownika.txt"
+$un = Start-Process "$dir\Odinstaluj.exe" -ArgumentList '/S' -Wait -PassThru
+if ($un.ExitCode) { throw "deinstalacja: $($un.ExitCode)" }
+if (!(Test-Path "$dir\plik-uzytkownika.txt")) { throw 'deinstalator usunął pliki użytkownika' }
+Remove-Item "$dir\plik-uzytkownika.txt"
+Remove-Item "$dir" -ErrorAction SilentlyContinue
 'Próby: OK'
