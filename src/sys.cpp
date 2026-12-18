@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <winsvc.h>
+#include <objbase.h>
+#include <cstddef>
 #include <vector>
 #include <algorithm>
 #include "sys.h"
@@ -56,7 +58,7 @@ struct Volume {
     std::wstring root;          // "C:\" albo "\\?\Volume{..}\" (bez litery)
     std::wstring guid;          // zawsze ścieżka woluminu
     int disk = -1;
-    bool esp = false, mbrActive = false, locked = false;
+    bool esp = false, mbrActive = false, locked = false, readable = false;
 };
 
 static std::vector<Volume> volumes() {
@@ -78,13 +80,14 @@ static std::vector<Volume> volumes() {
                 if (pi.PartitionStyle == PARTITION_STYLE_MBR) v.mbrActive = pi.Mbr.BootIndicator;
             }
             VOLUME_DISK_EXTENTS ex;
-            if (DeviceIoControl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL, 0, &ex, sizeof ex, &n, NULL) && ex.NumberOfDiskExtents)
+            if (DeviceIoControl(h, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL, 0, &ex, sizeof ex, &n, NULL) && ex.NumberOfDiskExtents == 1)
                 v.disk = ex.Extents[0].DiskNumber;
             CloseHandle(h);
         }
         if (GetDriveTypeW(v.guid.c_str()) == DRIVE_CDROM) continue;
         DWORD flags;
-        if (!GetVolumeInformationW(v.guid.c_str(), NULL, 0, NULL, NULL, &flags, NULL, 0))
+        v.readable = GetVolumeInformationW(v.guid.c_str(), NULL, 0, NULL, NULL, &flags, NULL, 0) != FALSE;
+        if (!v.readable)
             v.locked = GetLastError() == 0x80310000;   // FVE_E_LOCKED_VOLUME
         out.push_back(v);
     } while (FindNextVolumeW(find, name, MAX_PATH));
@@ -243,16 +246,36 @@ static bool diskInfo(int number, UsbDisk &d) {
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) return false;
     STORAGE_PROPERTY_QUERY q = {}; q.PropertyId = StorageDeviceProperty; q.QueryType = PropertyStandardQuery;
-    char buf[1024] = {}; DWORD n;
-    GET_LENGTH_INFORMATION li;
-    bool ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof q, buf, sizeof buf - 1, &n, NULL) &&
+    alignas(STORAGE_DEVICE_DESCRIPTOR) char buf[4096] = {};
+    DWORD descriptorBytes = 0, n = 0;
+    GET_LENGTH_INFORMATION li = {};
+    bool ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof q, buf, sizeof buf, &descriptorBytes, NULL) &&
+              descriptorBytes >= offsetof(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties) &&
               DeviceIoControl(h, IOCTL_DISK_GET_LENGTH_INFO, NULL, 0, &li, sizeof li, &n, NULL);
+    // Rozpoznaj EFI i aktywne partycje także wtedy, gdy nie mają litery.
+    alignas(DRIVE_LAYOUT_INFORMATION_EX) char layoutBuf[65536] = {};
+    DWORD layoutBytes = 0;
+    d.layoutKnown = DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_LAYOUT_EX, NULL, 0, layoutBuf, sizeof layoutBuf, &layoutBytes, NULL) != FALSE;
+    d.protectedLayout = false;
+    if (d.layoutKnown) {
+        auto *layout = reinterpret_cast<const DRIVE_LAYOUT_INFORMATION_EX *>(layoutBuf);
+        size_t header = offsetof(DRIVE_LAYOUT_INFORMATION_EX, PartitionEntry);
+        if (layoutBytes < header || layout->PartitionCount > (layoutBytes - header) / sizeof(PARTITION_INFORMATION_EX)) d.layoutKnown = false;
+        else {
+            static const GUID ESP = {0xc12a7328, 0xf81f, 0x11d2, {0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b}};
+            for (DWORD i = 0; i < layout->PartitionCount; i++) {
+                const auto &part = layout->PartitionEntry[i];
+                if ((part.PartitionStyle == PARTITION_STYLE_GPT && IsEqualGUID(part.Gpt.PartitionType, ESP)) ||
+                    (part.PartitionStyle == PARTITION_STYLE_MBR && part.Mbr.BootIndicator)) d.protectedLayout = true;
+            }
+        }
+    }
     CloseHandle(h);
     if (!ok) return false;
-    auto *desc = (STORAGE_DEVICE_DESCRIPTOR *)buf;
+    auto *desc = reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR *>(buf);
     auto str = [&](DWORD off) {
         std::wstring s;
-        if (off && off < sizeof buf) for (const char *p = buf + off; *p && p < buf + sizeof buf; p++) s += (wchar_t)(unsigned char)*p;
+        if (off && off < descriptorBytes) for (const char *p = buf + off; p < buf + descriptorBytes && *p; p++) s += (wchar_t)(unsigned char)*p;
         size_t a = s.find_first_not_of(L' '), b = s.find_last_not_of(L' ');
         return a == std::wstring::npos ? std::wstring() : s.substr(a, b - a + 1);
     };
@@ -265,6 +288,7 @@ static bool diskInfo(int number, UsbDisk &d) {
     for (auto &v : volumes()) {
         if (v.disk != number) continue;
         if (hasWindows(v)) d.hasWindows = true;
+        if (v.esp || v.mbrActive || !v.readable) d.protectedLayout = true;
         if (lower(winDir()).rfind(lower(v.root), 0) == 0 || lower(self).rfind(lower(v.root), 0) == 0) d.system = true;
     }
     return true;
@@ -292,21 +316,6 @@ static bool writeAscii(const std::wstring &path, const std::wstring &s) {
     std::string a(s.begin(), s.end());
     return writeFile(path, a.data(), (DWORD)a.size());
 }
-static void removeTree(const std::wstring &dir) {
-    WIN32_FIND_DATAW fd; HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    if (h != INVALID_HANDLE_VALUE) {
-        do {
-            std::wstring n = fd.cFileName;
-            if (n == L"." || n == L"..") continue;
-            std::wstring p = dir + L"\\" + n;
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) removeTree(p);
-            else { SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL); DeleteFileW(p.c_str()); }
-        } while (FindNextFileW(h, &fd));
-        FindClose(h);
-    }
-    RemoveDirectoryW(dir.c_str());
-}
-
 // Wstawia ten program do obrazu WinRE, żeby startował z pendrive'a.
 static std::wstring patchWim(const std::wstring &wim, const std::wstring &mount, const Step &step) {
     std::wstring out;
@@ -344,16 +353,24 @@ static std::wstring buildBcd(const std::wstring &store) {
 }
 
 std::wstring makeUsb(const UsbDisk &d, const std::wstring &wim, const Step &step) {
+    std::wstring why;
+    UsbDisk current{};
+    if (!usbAllowed(d, why) || !diskInfo(d.number, current) || !sameUsbDisk(d, current))
+        return L"Nie można potwierdzić tożsamości i bezpieczeństwa dysku; nic nie skasowano.";
     std::wstring boot = winDir() + L"\\Boot\\";
     std::wstring efi = boot + L"EFI\\bootmgfw.efi", sdi = boot + L"DVD\\EFI\\boot.sdi";
     if (!exists(efi) || !exists(sdi)) return L"W tym Windows brakuje plików rozruchowych (bootmgfw.efi lub boot.sdi).";
     if (!exists(wim)) return L"Nie ma obrazu ratunkowego: " + wim;
 
-    wchar_t tmp[MAX_PATH]; GetTempPathW(MAX_PATH, tmp);
-    std::wstring work = std::wstring(tmp) + L"PakerRepair-" + std::to_wstring(GetCurrentProcessId());
+    wchar_t tmp[MAX_PATH], id[64];
+    GUID guid;
+    DWORD tmpLen = GetTempPathW(MAX_PATH, tmp);
+    if (!tmpLen || tmpLen >= MAX_PATH || FAILED(CoCreateGuid(&guid)) || !StringFromGUID2(guid, id, 64))
+        return L"Nie można przygotować unikalnego folderu roboczego.";
+    std::wstring work = std::wstring(tmp) + L"PakerRepair-" + id;
     std::wstring mount = work + L"\\mount", img = work + L"\\boot.wim";
-    removeTree(work);
-    if (!CreateDirectoryW(work.c_str(), NULL) || !CreateDirectoryW(mount.c_str(), NULL)) return L"Nie można utworzyć folderu roboczego.";
+    if (!CreateDirectoryW(work.c_str(), NULL)) return L"Nie można utworzyć folderu roboczego.";
+    if (!CreateDirectoryW(mount.c_str(), NULL)) { RemoveDirectoryW(work.c_str()); return L"Nie można utworzyć folderu montowania."; }
 
     // Najpierw obraz, a pendrive kasujemy dopiero gdy obraz jest gotowy.
     step(L"Kopiuję obraz ratunkowy…");
@@ -361,34 +378,60 @@ std::wstring makeUsb(const UsbDisk &d, const std::wstring &wim, const Step &step
     if (!copyFile(wim, img)) err = L"Nie udało się skopiować obrazu " + wim;
     if (err.empty()) err = patchWim(img, mount, step);
     if (err.empty()) {
-        UsbDisk now; std::wstring why;
-        if (!diskInfo(d.number, now) || now.size != d.size || now.serial != d.serial || !usbAllowed(now, why))
-            err = L"Dysk się zmienił od wyboru – nic nie skasowano. Odśwież listę.";
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        if (!GetFileAttributesExW(img.c_str(), GetFileExInfoStandard, &data) || data.nFileSizeHigh != 0 ||
+            data.nFileSizeLow == 0 || (uint64_t)data.nFileSizeLow + 256000000ULL > d.size)
+            err = L"Obraz nie zmieści się na pendrivie FAT32; nic nie skasowano.";
     }
     wchar_t letter = 0;
     DWORD used = GetLogicalDrives();
     for (wchar_t c = L'Z'; c >= L'E'; c--) if (!(used & (1u << (c - L'A')))) { letter = c; break; }
     if (err.empty() && !letter) err = L"Brak wolnej litery dysku.";
     if (err.empty()) {
-        step(L"Kasuję i formatuję pendrive…");
         std::wstring script = work + L"\\diskpart.txt", out;
-        writeAscii(script, diskpartScript(d, letter));
-        if (run(L"diskpart.exe", L"/s \"" + script + L"\"", out)) err = L"diskpart zgłosił błąd:\n" + out;
+        const std::wstring commands = diskpartScript(d, letter);
+        if (commands.empty() || !writeAscii(script, commands)) err = L"Nie udało się bezpiecznie zapisać skryptu; nic nie skasowano.";
+        else {
+            step(L"Kasuję i formatuję pendrive…");
+            UsbDisk now{};
+            if (!diskInfo(d.number, now) || !sameUsbDisk(d, now) || (GetLogicalDrives() & (1u << (letter - L'A'))))
+                err = L"Dysk lub litera zmieniły się od wyboru; nic nie skasowano.";
+            else if (run(L"diskpart.exe", L"/s \"" + script + L"\"", out)) err = L"diskpart zgłosił błąd:\n" + out;
+        }
     }
     std::wstring u = std::wstring(1, letter) + L":\\";
+    auto destinationMatches = [&]() {
+        UsbDisk now{};
+        bool mapped = false;
+        for (auto &v : volumes()) if (v.disk == d.number && lower(v.root) == lower(u)) mapped = true;
+        wchar_t fsname[32] = {}, volumeName[64] = {};
+        return mapped && diskInfo(d.number, now) && sameUsbDisk(d, now) &&
+            GetVolumeInformationW(u.c_str(), volumeName, 64, NULL, NULL, NULL, fsname, 32) &&
+            lower(fsname) == L"fat32" && lower(volumeName) == L"paker";
+    };
+    if (err.empty() && !destinationMatches())
+        err = L"Nie udało się potwierdzić docelowego woluminu po formatowaniu; przerwano kopiowanie.";
     if (err.empty()) {
         step(L"Kopiuję pliki na pendrive…");
         const wchar_t *dirs[] = {L"EFI", L"EFI\\Boot", L"EFI\\Microsoft", L"EFI\\Microsoft\\Boot", L"boot", L"sources", L"Raporty"};
-        for (auto dir : dirs) CreateDirectoryW((u + dir).c_str(), NULL);
-        if (!copyFile(efi, u + L"EFI\\Boot\\bootx64.efi") || !copyFile(sdi, u + L"boot\\boot.sdi") || !copyFile(img, u + L"sources\\boot.wim"))
+        for (auto dir : dirs) {
+            if (!destinationMatches()) { err = L"Pendrive zmienił się podczas kopiowania."; break; }
+            CreateDirectoryW((u + dir).c_str(), NULL);
+        }
+        if (err.empty() && (!destinationMatches() || !copyFile(efi, u + L"EFI\\Boot\\bootx64.efi") || !destinationMatches() || !copyFile(sdi, u + L"boot\\boot.sdi") || !destinationMatches() || !copyFile(img, u + L"sources\\boot.wim")))
             err = L"Nie udało się skopiować plików na pendrive.";
     }
     if (err.empty()) {
         step(L"Tworzę menu rozruchowe…");
-        std::wstring e = buildBcd(u + L"EFI\\Microsoft\\Boot\\BCD");
+        std::wstring e = destinationMatches() ? buildBcd(u + L"EFI\\Microsoft\\Boot\\BCD") : L"Pendrive zmienił się.";
         if (!e.empty()) err = L"Nie udało się utworzyć BCD:\n" + e;
     }
-    removeTree(work);
+    // Nie czyść rekursywnie – nie usuwaj zawartości obrazu, jeśli DISM nadal go montuje.
+    if (RemoveDirectoryW(mount.c_str())) {
+        DeleteFileW(img.c_str());
+        DeleteFileW((work + L"\\diskpart.txt").c_str());
+        RemoveDirectoryW(work.c_str());
+    } else if (err.empty()) err = L"Nie udało się posprzątać folderu roboczego: " + work;
     return err;
 }
 
@@ -428,12 +471,21 @@ std::vector<WinInstall> installs() {
     std::vector<WinInstall> out;
     for (auto &v : volumes()) {
         // bez litery narzędzia Windows nie mają jak wskazać systemu
-        if (!hasWindows(v) || v.root.size() != 3) continue;
+        if (!hasWindows(v) || v.root.size() != 3 || v.disk < 0 || !v.readable) continue;
         std::wstring ver = fileVersion(v.root + L"Windows\\System32\\ntoskrnl.exe");
         bool online = !inWinPE() && lower(winDir()).rfind(lower(v.root), 0) == 0;
-        out.push_back({v.root, (ver.empty() ? L"Windows" : ver) + L" na " + v.root.substr(0, 2), v.disk, online});
+        out.push_back({v.root, (ver.empty() ? L"Windows" : ver) + L" na " + v.root.substr(0, 2), v.disk, online, v.guid});
     }
     return out;
+}
+
+static bool sameInstall(const WinInstall &w) {
+    if (w.disk < 0 || w.guid.empty()) return false;
+    for (const auto &v : volumes())
+        if (v.disk == w.disk && lower(v.guid) == lower(w.guid) && lower(v.root) == lower(w.root) &&
+            v.readable && hasWindows(v) && (!inWinPE() && lower(winDir()).rfind(lower(v.root), 0) == 0) == w.online)
+            return true;
+    return false;
 }
 
 static std::wstring stamp() {
@@ -472,6 +524,7 @@ static bool damagedProfiles(HKEY list, std::vector<std::wstring> &sids);
 static bool repairProfiles(const WinInstall &w, const std::function<void(const std::wstring &)> &log);
 
 std::wstring planAction(Action a, const WinInstall &w, std::wstring &why) {
+    if (!sameInstall(w)) { why = L"wybrana instalacja uległa zmianie"; return L""; }
     const ActionInfo &info = ACTIONS[a];
     if (w.online ? !info.online : !info.offline) {
         why = w.online ? L"działa tylko z pendrive'a ratunkowego" : L"działa tylko w uruchomionym Windows";
@@ -504,6 +557,13 @@ static bool repairBoot(const WinInstall &w, const std::function<void(const std::
         if (!letter || !SetVolumeMountPointW(root.c_str(), v.guid.c_str())) { log(L"Nie można podłączyć partycji rozruchowej."); return false; }
         mounted = true;
     }
+    wchar_t currentVolume[MAX_PATH] = {};
+    if (!GetVolumeNameForVolumeMountPointW(root.c_str(), currentVolume, MAX_PATH) ||
+        lower(currentVolume) != lower(v.guid) || !sameInstall(w)) {
+        if (mounted) DeleteVolumeMountPointW(root.c_str());
+        log(L"Partycja rozruchowa lub instalacja zmieniła się – przerwano.");
+        return false;
+    }
     std::wstring bcd = root + (uefi ? L"EFI\\Microsoft\\Boot\\BCD" : L"Boot\\BCD");
     std::wstring backup = bcd + L".paker-" + stamp(), out;
     bool moved = false, ok = true;
@@ -516,14 +576,18 @@ static bool repairBoot(const WinInstall &w, const std::function<void(const std::
         if (ok && !w.online && run(L"bcdedit.exe", L"/store \"" + bcd + L"\" /enum all", out)) {
             SetFileAttributesW(bcd.c_str(), FILE_ATTRIBUTE_NORMAL);
             moved = DeleteFileW(bcd.c_str());
-            log(L"Stary BCD był nieczytelny – powstanie od nowa.");
+            if (moved) log(L"Stary BCD był nieczytelny – powstanie od nowa.");
+            else { ok = false; log(L"Nie można odsunąć starego BCD – przerwano."); }
         }
     }
     if (ok) {
         std::wstring args = w.root + L"Windows /s " + root.substr(0, 2) + (uefi ? L" /f UEFI" : L" /f BIOS");
         ok = run(L"bcdboot.exe", args, out) == 0;
         log(tail(out));
-        if (!ok && moved) { copyFile(backup, bcd); log(L"Przywrócono poprzedni BCD."); }
+        if (!ok && moved) {
+            if (copyFile(backup, bcd)) log(L"Przywrócono poprzedni BCD.");
+            else log(L"UWAGA: nie udało się przywrócić BCD. Kopia: " + backup);
+        }
     }
     if (mounted) DeleteVolumeMountPointW(root.c_str());
     return ok;
@@ -550,6 +614,7 @@ static bool resetUpdates(const WinInstall &w, const std::function<void(const std
 }
 
 bool runAction(Action a, const WinInstall &w, const std::wstring &plan, const std::function<void(const std::wstring &)> &log) {
+    if (!sameInstall(w)) { log(L"Wybrana instalacja uległa zmianie – przerwano."); return false; }
     std::wstring out, drive = w.root.substr(0, 2);
     int code = 0;
     switch (a) {
@@ -654,6 +719,7 @@ bool listDrivers(const WinInstall &w, std::vector<Driver> &list) {
 }
 
 bool removeDriver(const WinInstall &w, const Driver &d, const std::function<void(const std::wstring &)> &log) {
+    if (!sameInstall(w)) { log(L"Wybrana instalacja uległa zmianie – przerwano."); return false; }
     if (driverProtected(d)) { log(L"Tego sterownika nie usuwam – bez niego system może nie wystartować."); return false; }
     std::wstring out;
     int code = w.online ? run(L"pnputil.exe", L"/delete-driver " + d.published + L" /uninstall", out)
@@ -681,7 +747,7 @@ std::vector<std::wstring> userProfiles(const WinInstall &w) {
 std::vector<Target> backupTargets(const WinInstall &w) {
     std::vector<Target> out;
     for (auto &v : volumes()) {
-        if (v.root.size() != 3 || lower(v.root) == lower(w.root)) continue;
+        if (v.root.size() != 3 || v.disk < 0 || v.disk == w.disk || !v.readable || lower(v.root) == lower(w.root)) continue;
         if (inWinPE() && towupper(v.root[0]) == L'X') continue;
         ULARGE_INTEGER avail, total, freeb;
         if (GetDiskFreeSpaceExW(v.root.c_str(), &avail, &total, &freeb)) out.push_back({v.root, avail.QuadPart});
@@ -705,6 +771,7 @@ static unsigned long long treeSize(const std::wstring &dir, bool top) {
 }
 
 bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstring &drive, const std::function<void(const std::wstring &)> &log) {
+    if (!sameInstall(w)) { log(L"Wybrana instalacja uległa zmianie – przerwano."); return false; }
     bool known = false, target = false;
     for (auto &u : userProfiles(w)) known |= lower(u) == lower(user);
     unsigned long long space = 0;
@@ -717,6 +784,13 @@ bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstrin
     if (need + 100000000ULL > space) { log(L"Za mało miejsca – nic nie skopiowano."); return false; }
     std::wstring base = drive + L"KopiaPaker", dest = base + L"\\" + user + L"-" + stamp(), out;
     CreateDirectoryW(base.c_str(), NULL);
+    DWORD baseAttr = GetFileAttributesW(base.c_str());
+    DWORD srcAttr = GetFileAttributesW(src.c_str());
+    DWORD usersAttr = GetFileAttributesW((w.root + L"Users").c_str());
+    auto plainDir = [](DWORD attr) { return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) && !(attr & FILE_ATTRIBUTE_REPARSE_POINT); };
+    if (!plainDir(baseAttr) || !plainDir(srcAttr) || !plainDir(usersAttr)) {
+        log(L"Folder źródłowy lub docelowy jest niedostępny albo przekierowany – przerwano."); return false;
+    }
     if (!CreateDirectoryW(dest.c_str(), NULL)) { log(L"Nie można utworzyć folderu na dysku docelowym."); return false; }
     log(L"Kopiuję do " + dest + L" (to może długo potrwać)…");
     // /XJ: bez dowiązań (inaczej pętle w profilu); AppData to ustawienia programów, nie dokumenty
