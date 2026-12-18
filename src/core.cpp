@@ -65,6 +65,9 @@ void checkDism(const std::wstring &out, int code, const std::wstring &where, std
 // Kasujemy wyłącznie dyski USB, na których nie ma ani Windows, ani bieżącego rozruchu.
 bool usbAllowed(const UsbDisk &d, std::wstring &why) {
     if (!d.usb) why = L"to nie jest dysk USB";
+    else if (d.number < 0 || d.serial.empty() || d.name.empty()) why = L"brak wiarygodnego identyfikatora dysku";
+    else if (!d.layoutKnown) why = L"nie można zweryfikować układu partycji";
+    else if (d.protectedLayout) why = L"zawiera partycję rozruchową lub niedostępny wolumin";
     else if (d.system) why = L"z tego dysku działa system";
     else if (d.hasWindows) why = L"na dysku jest Windows";
     else if (d.size < 2000000000ULL) why = L"za mały (minimum 2 GB)";
@@ -73,7 +76,16 @@ bool usbAllowed(const UsbDisk &d, std::wstring &why) {
     return false;
 }
 
+bool sameUsbDisk(const UsbDisk &selected, const UsbDisk &now) {
+    std::wstring why;
+    return usbAllowed(selected, why) && usbAllowed(now, why) &&
+           selected.number == now.number && selected.size == now.size &&
+           selected.name == now.name && selected.serial == now.serial;
+}
+
 std::wstring diskpartScript(const UsbDisk &d, wchar_t letter) {
+    std::wstring why;
+    if (!usbAllowed(d, why) || letter < L'E' || letter > L'Z') return L"";
     std::wstring s = L"select disk " + std::to_wstring(d.number) + L"\r\nclean\r\ncreate partition primary";
     if (d.size > 30000000000ULL) s += L" size=16000";   // FAT32 formatuje się do 32 GB
     s += L"\r\nformat fs=fat32 quick label=PAKER\r\nassign letter=";
@@ -162,15 +174,16 @@ std::wstring decodeOutput(const std::string &raw, std::wstring (*oem)(const std:
     return s;
 }
 
-// Partycja rozruchowa: ta na dysku z Windows; gdy jej brak, tylko jeśli jest dokładnie jedna w komputerze.
+// Tylko jednoznaczna partycja na dysku wybranej instalacji.
 int pickBootPart(const std::vector<BootPart> &parts, int disk, bool uefi) {
-    int only = -1, count = 0;
+    if (disk < 0) return -1;
+    int match = -1;
     for (size_t i = 0; i < parts.size(); i++) {
-        if (uefi ? !parts[i].esp : !parts[i].active) continue;
-        if (parts[i].disk == disk) return (int)i;
-        only = (int)i; count++;
+        if (parts[i].disk != disk || (uefi ? !parts[i].esp : !parts[i].active)) continue;
+        if (match >= 0) return -1;
+        match = (int)i;
     }
-    return count == 1 ? only : -1;
+    return match;
 }
 
 // Tylko sterowniki dodane do Windows (oemNN.inf) – wbudowanych DISM tu nie pokazuje.

@@ -15,7 +15,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define MessageBoxW msgTr
 #define SetWindowTextW setTextTr
 
-#define VERSION L"0.3.3"
+#define VERSION L"0.3.4"
 enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD };
 
@@ -90,7 +90,7 @@ static void saveReport() {
 
 static void refreshDisks() {
     SendMessageW(wCombo, CB_RESETCONTENT, 0, 0);
-    disks = demo ? std::vector<UsbDisk>{{2, 15600000000ULL, true, false, false, L"Kingston DataTraveler", L"DEMO"}} : usbDisks();
+    disks = demo ? std::vector<UsbDisk>{{2, 15600000000ULL, true, false, false, L"Kingston DataTraveler", L"DEMO", true, false}} : usbDisks();
     for (auto &d : disks) {
         std::wstring s = L"Dysk " + std::to_wstring(d.number) + L": " + d.name + L" – " + sizeText(d.size), why;
         if (!usbAllowed(d, why)) s += L" (niedostępny: " + why + L")";
@@ -121,6 +121,10 @@ static void startUsb() {
         if (!GetOpenFileNameW(&o)) return;
         wimPath = file;
     }
+    const auto &d = disks[i];
+    std::wstring confirm = L"Cała zawartość dysku " + std::to_wstring(d.number) + L": " + d.name +
+        L" (" + sizeText(d.size) + L"), numer seryjny " + d.serial + L", zostanie skasowana. Czy na pewno?";
+    if (MessageBoxW(wUsb, confirm.c_str(), L"Potwierdź wybrany nośnik", MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING) != IDYES) return;
     enable(false);
     CloseHandle(CreateThread(NULL, 0, usbThread, new Job{disks[i], wimPath}, 0, NULL));
 }
@@ -128,7 +132,8 @@ static void startUsb() {
 static LRESULT CALLBACK usbProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_COMMAND) {
         if (LOWORD(w) == B_MAKE && !busy) startUsb();
-        if (LOWORD(w) == B_REFRESH && !busy) refreshDisks();
+        if (LOWORD(w) == B_REFRESH && !busy) { SetWindowTextW(wConfirm, L""); refreshDisks(); }
+        if (LOWORD(w) == C_DISK && HIWORD(w) == CBN_SELCHANGE && !busy) SetWindowTextW(wConfirm, L"");
         return 0;
     }
     if (m == M_STEP) { auto *s = (std::wstring *)l; SetWindowTextW(wUsbStatus, s->c_str()); delete s; return 0; }
