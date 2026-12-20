@@ -20,3 +20,8 @@ Diagnoza i naprawa rozruchu, aktualizacji i kont w Windows. Jeden plik `SystemRe
 
 ## Wersja 0.3.5 – aktualizacje
 Instalator i deinstalator odmawiają działania, jeżeli proces System Repair jest uruchomiony. Zakończ naprawę i zamknij program, a następnie ponów aktualizację. Nie jest wymuszane zakończenie procesu. Deinstalacja usuwa tylko pliki instalatora.
+
+## Pilotaż asystenta Paker (gałąź testowa)
+- Lokalny doradca tekstowy pokazuje rzeczywiste wyniki ostatniej diagnozy, liczy poziomy i porządkuje istniejące ostrzeżenia oraz błędy. Maksymalnie 30 wpisów, pełna lista w głównym oknie. Dane demonstracyjne są oznaczone.
+- Nie może sam uruchomić skanu, wykonywać napraw, zapisywać raportu, uruchamiać poleceń, wysyłać danych ani resetować komputera. To reguły, nie model generatywny. Nie dodano mowy ani komunikacji z innymi aplikacjami. WinRE pozostaje bez dodatkowych zależności.
+- Nowe teksty w 14 językach, aktualne natywne kolory systemu; przełącznik motywów i ręczny wybór języka wymagają osobnego etapu. Nie zmieniono wersji ani instalatora.

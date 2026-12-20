@@ -8,6 +8,7 @@
 #include "sys.h"
 #include "ad.h"
 #include "i18n.h"
+#include "assistant.h"
 
 // Tłumaczenie tekstów interfejsu (język systemu, w razie braku angielski).
 static inline int msgTr(HWND h, const wchar_t *t, const wchar_t *c, UINT f) { return ::MessageBoxW(h, trs(t).c_str(), trs(c).c_str(), f); }
@@ -16,7 +17,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define SetWindowTextW setTextTr
 
 #define VERSION L"0.3.6"
-enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
+enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, B_ASSISTANT, C_ACT = 200 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD };
 
 static HINSTANCE inst;
@@ -26,6 +27,9 @@ static std::vector<WinInstall> wins;
 static std::wstring fixLog;
 static HFONT font;
 static std::vector<Finding> findings;
+static bool assistantComplete = false;
+static std::wstring assistantTime;
+static HWND wAssistant = NULL;
 static std::vector<UsbDisk> disks;
 static std::wstring wimPath;
 static bool busy = false, pe = false, demo = false;
@@ -45,7 +49,7 @@ static std::wstring now() {
 static void post(HWND to, UINT m, const std::wstring &s) { PostMessageW(to, m, 0, (LPARAM) new std::wstring(s)); }
 static void enable(bool on) {
     busy = !on;
-    for (int id : {B_DIAG, B_REPORT, B_USB, B_FIX, B_COPY, B_DRV, B_REBOOT}) EnableWindow(GetDlgItem(wMain, id), on);
+    for (int id : {B_DIAG, B_REPORT, B_USB, B_FIX, B_COPY, B_DRV, B_REBOOT, B_ASSISTANT}) EnableWindow(GetDlgItem(wMain, id), on);
     if (wUsb) for (HWND h : {wCombo, wConfirm, wMake, wRefresh}) EnableWindow(h, on);
 }
 
@@ -66,6 +70,7 @@ static void fill() {
     }
 }
 static void startDiag() {
+    assistantComplete = false; assistantTime.clear();
     findings.clear(); ListView_DeleteAllItems(wList); SetWindowTextW(wHint, L"");
     enable(false);
     SetWindowTextW(wStatus, L"Sprawdzam…");
@@ -463,12 +468,46 @@ static void openBackup() {
     fillBackup();
 }
 
+static LRESULT CALLBACK assistantProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_CLOSE || (m == WM_COMMAND && LOWORD(w) == IDCANCEL)) { DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { closeTool(wAssistant); return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+static void openAssistant() {
+    if (busy || wAssistant) return;
+    auto summary = summarizeDiagnosis(findings, assistantComplete, demo);
+    std::wstring out = trs(L"Lokalny doradca tekstowy. Nie wykonuje napraw ani nowych skanów.") + L"\r\n\r\n";
+    if (summary.demo) out += trs(L"Dane demonstracyjne – to nie jest stan komputera.") + L"\r\n\r\n";
+    if (!summary.available) out += trs(L"Najpierw zrób diagnozę.");
+    else {
+        out += trs(L"Wyniki ostatniej diagnozy:") + L" " + assistantTime + L"\r\n";
+        out += trs(L"Błąd") + L": " + std::to_wstring(summary.error) + L"    " +
+               trs(L"Uwaga") + L": " + std::to_wstring(summary.warning) + L"    " +
+               trs(L"Info") + L": " + std::to_wstring(summary.info) + L"    " +
+               trs(L"OK") + L": " + std::to_wstring(summary.ok) + L"\r\n\r\n";
+        if (summary.priority.empty()) out += trs(L"W dostępnych wynikach nie ma ostrzeżeń ani błędów. To nie jest pełna ocena stanu systemu.") + L"\r\n";
+        else for (auto i : summary.priority) {
+            const auto& f = findings[i];
+            out += L"[" + trs(f.level == BAD ? L"Błąd" : L"Uwaga") + L"] " + trs(f.area) + L" — " + trs(f.text) + L"\r\n";
+            if (!f.hint.empty()) out += trs(f.hint) + L"\r\n";
+            out += L"\r\n";
+        }
+        if (summary.error + summary.warning > summary.priority.size()) out += trs(L"Pozostałe wyniki są w głównym oknie diagnozy.") + L"\r\n";
+        out += L"\r\n" + trs(L"Sprawdź wyniki i wykonaj kopię danych przed naprawą. Po zmianach uruchom diagnozę ponownie.");
+    }
+    wAssistant = toolWindow(L"PakerRepairAssistant", L"Asystent Paker", 640, 380);
+    if (!wAssistant) { EnableWindow(wMain, TRUE); return; }
+    HWND edit = ctl(L"EDIT", L"", WS_TABSTOP | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER, 12, 12, 616, 318, wAssistant, 0);
+    SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)out.c_str());
+    HWND close = ctl(L"BUTTON", L"Zamknij", WS_TABSTOP, 508, 340, 120, 30, wAssistant, IDCANCEL);
+    SetFocus(close);
+}
 static void layout() {
     RECT r; GetClientRect(wMain, &r);
     int W = r.right, H = r.bottom;
     HWND ad = GetDlgItem(wMain, B_AD);          // baner na samym dole (nie ma go w środowisku ratunkowym)
     if (ad && (GetWindowLongW(ad, GWL_STYLE) & WS_VISIBLE)) { MoveWindow(ad, 0, H - S(44), W, S(44), TRUE); H -= S(48); }
-    MoveWindow(wList, S(12), S(56), W - S(24), H - S(150), TRUE);
+    MoveWindow(wList, S(12), S(90), W - S(24), H - S(184), TRUE);
     MoveWindow(wHint, S(12), H - S(86), W - S(24), S(52), TRUE);
     MoveWindow(wStatus, S(12), H - S(28), W - S(24), S(20), TRUE);
     ListView_SetColumnWidth(wList, 2, W - S(24) - S(70) - S(110) - GetSystemMetrics(SM_CXVSCROLL) - 6);
@@ -491,6 +530,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         switch (LOWORD(w)) {
         case B_DIAG: if (!busy) startDiag(); break;
         case B_REPORT: saveReport(); break;
+        case B_ASSISTANT: openAssistant(); break;
         case B_USB: openUsb(); break;
         case B_FIX: openFix(); break;
         case B_COPY: openBackup(); break;
@@ -528,6 +568,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case M_STEP: { auto *s = (std::wstring *)l; SetWindowTextW(wStatus, s->c_str()); delete s; return 0; }
     case M_DIAG: {
         auto *r = (std::vector<Finding> *)l; findings = *r; delete r;
+        assistantComplete = true; assistantTime = now();
         fill(); enable(true);
         int bad = 0, warn = 0;
         for (auto &f : findings) { bad += f.level == BAD; warn += f.level == WARN; }
@@ -608,6 +649,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     wc.lpfnWndProc = fixProc; wc.lpszClassName = L"PakerFix"; RegisterClassW(&wc);
     wc.lpfnWndProc = drvProc; wc.lpszClassName = L"PakerDrv"; RegisterClassW(&wc);
     wc.lpfnWndProc = bakProc; wc.lpszClassName = L"PakerBak"; RegisterClassW(&wc);
+    wc.lpfnWndProc = assistantProc; wc.lpszClassName = L"PakerRepairAssistant"; RegisterClassW(&wc);
     wMain = CreateWindowExW(0, L"PakerRepair", L"System Repair by Paker " VERSION, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                             S(940), S(560), NULL, NULL, hi, NULL);
     ctl(L"BUTTON", L"Diagnozuj", 0, 12, 12, 120, 32, wMain, B_DIAG);
@@ -626,6 +668,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         if (!adReload()) ShowWindow(GetDlgItem(wMain, B_AD), SW_HIDE);
         adStart(wMain, M_AD);
     }
+    ctl(L"BUTTON", L"Asystent Paker", WS_TABSTOP, 12, 52, 200, 30, wMain, B_ASSISTANT);
     wList = ctl(WC_LISTVIEWW, L"", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | WS_BORDER, 0, 0, 10, 10, wMain, L_LIST);
     ListView_SetExtendedListViewStyle(wList, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     const wchar_t *cols[] = {L"Stan", L"Obszar", L"Co wykryto"};
@@ -644,11 +687,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
                     {BAD, L"Rozruch", L"Wpisy BCD wskazujące nieistniejącą partycję: 1.", L"Typowe po klonowaniu dysku lub zmianie partycji – odbuduj rozruch (bcdboot)."},
                     {WARN, L"Aktualizacje", L"Windows 11 (kompilacja 26100) na C: są niedokończone operacje aktualizacji (pending.xml).", L""},
                     {OK, L"Aktualizacje", L"C:: magazyn składników bez oznaczonych uszkodzeń.", L""}};
+        assistantComplete = true; assistantTime = now();
         fill();
     }
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
-        HWND top = wFix ? wFix : wDrv ? wDrv : wBak ? wBak : wUsb ? wUsb : wMain;
+        HWND top = wAssistant ? wAssistant : wFix ? wFix : wDrv ? wDrv : wBak ? wBak : wUsb ? wUsb : wMain;
         if (!IsDialogMessageW(top, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
     return 0;
