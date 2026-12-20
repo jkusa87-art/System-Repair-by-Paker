@@ -25,3 +25,6 @@ Instalator i deinstalator odmawiają działania, jeżeli proces System Repair je
 - Lokalny doradca tekstowy pokazuje rzeczywiste wyniki ostatniej diagnozy, liczy poziomy i porządkuje istniejące ostrzeżenia oraz błędy. Maksymalnie 30 wpisów, pełna lista w głównym oknie. Dane demonstracyjne są oznaczone.
 - Nie może sam uruchomić skanu, wykonywać napraw, zapisywać raportu, uruchamiać poleceń, wysyłać danych ani resetować komputera. To reguły, nie model generatywny. Nie dodano mowy ani komunikacji z innymi aplikacjami. WinRE pozostaje bez dodatkowych zależności.
 - Nowe teksty w 14 językach, aktualne natywne kolory systemu; przełącznik motywów i ręczny wybór języka wymagają osobnego etapu. Nie zmieniono wersji ani instalatora.
+
+### Paker Connect – prototyp odbiornika
+Osobny, nieinstalowany odbiornik testowy rozpoznaje wyłącznie kanoniczny JSON v1 trasy Cleaner → System Repair, pojedynczą zaobserwowaną obserwację i aktualny czas (mniej niż 120 s). Odrzuca nieznane pola, ścieżki, komendy, duplikaty, inny format i starą obserwację. Żadna naprawa, skan, zapis lub akcja nie jest wykonywana. Potwierdzenie oznacza odbiór struktury, nie wyświetlenie w GUI, nie tożsamość procesu i nie wynik diagnozy. Kod nie jest linkowany do produkcyjnego EXE i nie uruchamia się w WinRE. Zaufany host i zgoda natywna będą konieczne przed podłączeniem do aplikacji.
