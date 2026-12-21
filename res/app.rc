@@ -12,12 +12,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "jkusa87-art"
+      VALUE "CompanyName", "PakerSoft"
       VALUE "FileDescription", "System Repair by Paker"
       VALUE "FileVersion", "0.3.3"
       VALUE "ProductName", "System Repair by Paker"
       VALUE "ProductVersion", "0.3.3"
-      VALUE "LegalCopyright", "jkusa87-art"
+      VALUE "LegalCopyright", "PakerSoft (pakersoft.com)"
     END
   END
   BLOCK "VarFileInfo"
