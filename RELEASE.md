@@ -1,3 +1,7 @@
+**0.3.7 – uwagi do PakerSoft**
+
+Przycisk „Uwagi” otwiera Centrum zgłoszeń PakerSoft, a wiadomość trafia na pakersoft@gmail.com. Bez zmian w naprawach.
+
 **0.3.6 – nowa animowana ikona**
 
 Nowa ikona programu i animowany ekran powitalny instalatora. Bez zmian w naprawach.
