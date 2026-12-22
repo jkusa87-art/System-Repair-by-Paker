@@ -1,5 +1,7 @@
 # System Repair by Paker
 
+[English](README.en.md)
+
 Diagnoza i naprawa rozruchu, aktualizacji i kont w Windows. Jeden plik `SystemRepair.exe`, który działa w zwykłym Windows i z pendrive'a ratunkowego.
 
 ## Wersja 0.3
