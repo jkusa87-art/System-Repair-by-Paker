@@ -490,7 +490,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case B_FIX: openFix(); break;
         case B_COPY: openBackup(); break;
         case B_DRV: openDrivers(); break;
-        case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=j.kusa87@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
+        case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://mail.google.com/mail/?view=cm&fs=1&to=pakersoft@gmail.com&su=System%20Repair%20by%20Paker%20" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
         case B_AD: adOpen(h); break;
         case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
