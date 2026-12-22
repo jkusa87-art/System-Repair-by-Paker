@@ -32,6 +32,7 @@ VIAddVersionKey "CompanyName" "Paker"
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
+!include "skroty.nsh"
 !include "StrFunc.nsh"
 ${StrStr}
 ${UnStrStr}
@@ -329,6 +330,7 @@ Section "Uninstall"
   ${EndIf}
   DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${EXE}"
   DeleteRegKey HKLM "Software\Paker\SystemRepair"
+  !insertmacro PakerUsunSkroty "$INSTDIR\${EXE}" all
   Delete "$SMPROGRAMS\System Repair by Paker.lnk"
   ; Usuń tylko pliki instalatora; dokumenty lub inne pliki użytkownika pozostaw.
   Delete "$INSTDIR\${EXE}"

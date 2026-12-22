@@ -1,3 +1,9 @@
+**0.3.8 – porządek ze skrótami**
+
+Dezinstalator usuwa skróty programu z pulpitu i menu Start, a obce zostawia. Bez zmian w naprawach.
+
+The uninstaller removes the program’s shortcuts from the desktop and Start menu and leaves others alone.
+
 **0.3.7 – uwagi do PakerSoft**
 
 Przycisk „Uwagi” otwiera Centrum zgłoszeń PakerSoft, a wiadomość trafia na pakersoft@gmail.com. Bez zmian w naprawach.

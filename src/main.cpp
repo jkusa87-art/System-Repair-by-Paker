@@ -15,7 +15,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define MessageBoxW msgTr
 #define SetWindowTextW setTextTr
 
-#define VERSION L"0.3.7"
+#define VERSION L"0.3.8"
 enum { B_DIAG = 100, B_REPORT, B_USB, B_FEEDBACK, B_SITE, B_CMD, B_REBOOT, L_LIST, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, B_FIX, C_WIN, B_RUN, E_LOG, B_COPY, B_DRV, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, C_ACT = 200 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD };
 
@@ -497,7 +497,7 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case B_DRV: openDrivers(); break;
         case B_FEEDBACK: ShellExecuteW(h, L"open", L"https://pakersoft.com/feedback/index.html#app=system-repair&platform=Windows&version=" VERSION, NULL, NULL, SW_SHOWNORMAL); break;
         case B_AD: adOpen(h); break;
-        case B_SITE: ShellExecuteW(h, L"open", L"https://jkusa87-art.github.io/", NULL, NULL, SW_SHOWNORMAL); break;
+        case B_SITE: ShellExecuteW(h, L"open", L"https://pakersoft.com/", NULL, NULL, SW_SHOWNORMAL); break;
         case B_CMD: ShellExecuteW(h, L"open", L"cmd.exe", NULL, NULL, SW_SHOWNORMAL); break;
         case B_REBOOT:
             if (MessageBoxW(h, L"Uruchomić komputer ponownie?", L"Restart", MB_YESNO | MB_ICONQUESTION) == IDYES) DestroyWindow(h);
