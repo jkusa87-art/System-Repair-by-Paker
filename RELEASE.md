@@ -1,3 +1,9 @@
+**0.4.0 – nowy wygląd**
+
+Program wygląda jak pozostałe programy Paker. Po lewej są strony: diagnoza, naprawy, kopia plików, sterowniki, pendrive ratunkowy i narzędzia Windows. Przy znalezionym błędzie jest przycisk „Napraw”. Przed naprawą program może utworzyć punkt przywracania. Doszło jednakowe okno ustawień: jasny i ciemny tryb oraz 14 języków.
+
+The program now looks like the other Paker programs. Pages are on the left: diagnosis, repairs, file copy, drivers, rescue USB drive and Windows tools. Errors found have a “Fix” button. A restore point can be created before repairs. The standard settings window adds light and dark mode and 14 languages.
+
 **0.3.8 – porządek ze skrótami**
 
 Dezinstalator usuwa skróty programu z pulpitu i menu Start, a obce zostawia. Bez zmian w naprawach.

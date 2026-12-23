@@ -64,5 +64,10 @@ int main() {
     assert(parseBanners(R"({"banners":[]})", "windows", "x", ads) && ads.empty());
     assert(!parseBanners("<html>", "windows", "x", ads) && !parseBanners(R"({"banners":[{)", "windows", "x", ads));
     assert(cacheName("banner/../a.png") == "banner_.._a.png");
+    // przycisk „Napraw” przy wyniku diagnozy
+    assert(fixFor({BAD, L"Rozruch", L"x", L"Odbuduj rozruch (bcdboot)."}) == A_BOOT);
+    assert(fixFor({WARN, L"Aktualizacje", L"C: magazyn składników uszkodzony, da się naprawić.", L""}) == A_DISM);
+    assert(fixFor({BAD, L"Aktualizacje", L"C: magazyn składników uszkodzony i nie do naprawy.", L""}) == -1);
+    assert(fixFor({OK, L"Rozruch", L"bcdboot", L""}) == -1);
     puts("Testy OK");
 }

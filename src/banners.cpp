@@ -93,7 +93,7 @@ std::string cacheName(const std::string &path) {
     return n;
 }
 
-bool parseBanners(const std::string &json, const std::string &platform, const std::string &me, std::vector<Banner> &out) {
+bool parseBanners(const std::string &json, const std::string &platform, const std::string &me, std::vector<Banner> &out, const std::string &lang) {
     Json root;
     size_t skip = json.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
     Reader r{json.data() + skip, json.data() + json.size()};
@@ -113,8 +113,10 @@ bool parseBanners(const std::string &json, const std::string &platform, const st
             if (!here) continue;
         }
         n.title = b.str("title");
+        if (const Json *names = b.get("titles")) { std::string own = names->str(lang.c_str()); if (!own.empty()) n.title = own; }
         const Json *t = b.get("text");
-        if (t) n.text = t->type == 's' ? t->s : t->str("pl");
+        if (t) n.text = t->type == 's' ? t->s : t->str(lang.c_str());
+        if (t && t->type == 'o' && n.text.empty()) n.text = t->str("pl");
         std::string url = b.str("url");
         bool plain = url.compare(0, 8, "https://") == 0 && url.find_first_of("\" ") == std::string::npos;
         n.url = plain ? url : PAKER_SITE;

@@ -106,11 +106,28 @@ $p = Start-Process $exe -ArgumentList '/drivers', 'C:', "$work\sterowniki.txt" -
 Get-Content "$work\sterowniki.txt" -Raw -Encoding UTF8
 if ($p.ExitCode) { throw 'lista sterowników' }
 
-# Zrzut okna z danymi przykładowymi.
+# Zrzuty okna z danymi przykładowymi: każda strona, jasny i ciemny tryb, ustawienia, inny język.
 $env:PAKER_DEMO = '1'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$prefs = 'HKCU:\Software\Paker\SystemRepair'
+New-Item $prefs -Force | Out-Null
+$views = @(@(0,2,1,''), @(1,2,1,''), @(1,1,3,''), @(2,1,1,''), @(3,2,1,''), @(4,1,1,''), @(5,2,2,''), @(0,2,1,'1'), @(0,1,12,'1'))
+foreach ($v in $views) {
+  $env:PAKER_PAGE = $v[0]; $env:PAKER_SETTINGS = $v[3]
+  Set-ItemProperty $prefs Theme $v[1] -Type DWord; Set-ItemProperty $prefs Language $v[2] -Type DWord
+  $a = Start-Process $exe -PassThru
+  Start-Sleep 5
+  if ($a.HasExited) { throw "program zakończył się na stronie $($v[0])" }
+  $bb = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $im = New-Object System.Drawing.Bitmap $bb.Width, $bb.Height
+  [System.Drawing.Graphics]::FromImage($im).CopyFromScreen(0, 0, 0, 0, $im.Size)
+  $im.Save("$PWD\shots\strona-$($v -join '-').png")
+  Stop-Process -Id $a.Id; Start-Sleep 1
+}
+Remove-Item Env:PAKER_PAGE, Env:PAKER_SETTINGS -ErrorAction SilentlyContinue
+Remove-Item $prefs -Recurse -Force
 $app = Start-Process $exe -PassThru
 Start-Sleep 8
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)

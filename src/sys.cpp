@@ -799,3 +799,14 @@ bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstrin
     log(ok ? L"Kopia gotowa: " + dest : L"Część plików się nie skopiowała – szczegóły w " + dest + L"-dziennik.txt");
     return ok;
 }
+
+bool restorePoint() {
+#pragma pack(push, 1)
+    struct InfoP { DWORD event, type; INT64 seq; WCHAR text[256]; };
+    struct Status { DWORD status; INT64 seq; };
+#pragma pack(pop)
+    typedef BOOL(WINAPI * F)(InfoP *, Status *);
+    HMODULE m = LoadLibraryExW(L"srclient.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); if (!m) return false;
+    F f = (F)(void *)GetProcAddress(m, "SRSetRestorePointW"); InfoP i = {100 /* BEGIN_SYSTEM_CHANGE */, 12 /* MODIFY_SETTINGS */, 0, L"System Repair by Paker"}; Status s = {};
+    bool ok = f && f(&i, &s) && s.status == ERROR_SUCCESS; if (ok) { i.event = 101; i.seq = s.seq; f(&i, &s); } FreeLibrary(m); return ok;
+}

@@ -22,6 +22,7 @@ std::wstring sizeText(uint64_t bytes);
 enum Action { A_CHKDSK, A_DISM, A_SFC, A_BOOT, A_WU, A_PROFILE, A_REVERT, A_UNINSTALL, A_COUNT };
 struct ActionInfo { const wchar_t *cli, *title; bool online, offline; };
 extern const ActionInfo ACTIONS[A_COUNT];
+int fixFor(const Finding &f); // naprawa pasująca do wyniku diagnozy albo -1
 struct Package { std::wstring name, type, state; long long when; };
 std::vector<Package> parsePackages(const std::wstring &dismOut);
 std::wstring latestUpdate(const std::vector<Package> &p);

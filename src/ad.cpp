@@ -1,5 +1,6 @@
 #include "ad.h"
 #include "banners.h"
+#include "i18n.h"
 #include <shellapi.h>
 #include <objidl.h>
 #include <cstdio>
@@ -61,7 +62,7 @@ DWORD WINAPI fetch(LPVOID) {
     std::wstring tmp = d + L"banners.tmp";
     std::string json;
     std::vector<Banner> list;
-    if (!download("banners.json", tmp) || !readFile(tmp, json) || !parseBanners(json, "windows", "system-repair", list)) return 0;
+    if (!download("banners.json", tmp) || !readFile(tmp, json) || !parseBanners(json, "windows", "system-repair", list, langCode())) return 0;
     for (auto &b : list)
         for (const std::string &p : {b.icon, b.image})
             if (!p.empty()) download(p, d + wide(cacheName(p)));
@@ -143,8 +144,12 @@ bool adReload() {
     static const unsigned turn = (unsigned)(GetTickCount64() / 1000);
     std::string json;
     std::vector<Banner> list;
-    if (dir().empty() || !readFile(dir() + L"banners.json", json) || !parseBanners(json, "windows", "system-repair", list))
+    if (dir().empty() || !readFile(dir() + L"banners.json", json) || !parseBanners(json, "windows", "system-repair", list, langCode()))
+    {
         list.assign(BUILT_IN, BUILT_IN + 4);
+        static const char *const EN[] = {"reads any PDF", "packs everything", "writes, counts and presents", "checks hardware before you buy"};
+        if (std::string(langCode()) != "pl") for (int i = 0; i < 4; i++) list[i].text = EN[i];
+    }
     if (list.empty()) return false;
     current = list[turn % list.size()];
     return true;
@@ -160,12 +165,12 @@ void adOpen(HWND owner) {
 }
 
 // nazwa, hasło i przycisk w obwódce na białym pasku, przed nimi ikona; albo własna grafika na cały pasek
-void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi) {
+void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi, COLORREF back, COLORREF edge, COLORREF text, COLORREF muted, const wchar_t *see) {
     auto S = [dpi](int v) { return MulDiv(v, dpi, 96); };
     HDC dc = d->hDC; RECT r = d->rcItem;
-    FillRect(dc, &r, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    HBRUSH paper = CreateSolidBrush(back); FillRect(dc, &r, paper); DeleteObject(paper);
     RECT line = {r.left, r.top, r.right, r.top + 1};
-    HBRUSH grey = CreateSolidBrush(RGB(215, 215, 220)); FillRect(dc, &line, grey); DeleteObject(grey);
+    HBRUSH grey = CreateSolidBrush(edge); FillRect(dc, &line, grey); DeleteObject(grey);
 
     if (void *picture = fileImage(current.image)) {
         UINT w = 0, h = 0;
@@ -187,7 +192,7 @@ void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi) {
     SIZE t, x, o;
     HGDIOBJ old = SelectObject(dc, bold);
     GetTextExtentPoint32W(dc, name.c_str(), (int)name.size(), &t);
-    GetTextExtentPoint32W(dc, L"Zobacz", 6, &o);
+    GetTextExtentPoint32W(dc, see, lstrlenW(see), &o);
     SelectObject(dc, font);
     GetTextExtentPoint32W(dc, slogan.c_str(), (int)slogan.size(), &x);
     void *icon = fileImage(current.icon);
@@ -198,16 +203,16 @@ void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi) {
     left += pic;
     SetBkMode(dc, TRANSPARENT);
     const UINT f = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
+    SelectObject(dc, bold); SetTextColor(dc, text);
     RECT a = {left, r.top, left + t.cx, r.bottom}; DrawTextW(dc, name.c_str(), -1, &a, f);
-    SelectObject(dc, font); SetTextColor(dc, RGB(105, 105, 110));
+    SelectObject(dc, font); SetTextColor(dc, muted);
     RECT b = {a.right + gap, r.top, a.right + gap + x.cx, r.bottom}; DrawTextW(dc, slogan.c_str(), -1, &b, f);
     RECT c = {b.right + gap, top, b.right + gap + pill, top + h};
     HPEN pen = CreatePen(PS_SOLID, S(2), RGB(240, 138, 36));
     HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
     RoundRect(dc, c.left, c.top, c.right, c.bottom, h, h);
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
-    DrawTextW(dc, L"Zobacz", -1, &c, f | DT_CENTER);
+    SelectObject(dc, bold); SetTextColor(dc, text);
+    DrawTextW(dc, see, -1, &c, f | DT_CENTER);
     if (d->itemState & ODS_FOCUS) { RECT fr = c; InflateRect(&fr, -S(4), -S(4)); DrawFocusRect(dc, &fr); }
     SelectObject(dc, oldPen); SelectObject(dc, oldBrush); SelectObject(dc, old);
     DeleteObject(pen); DeleteObject(bold);

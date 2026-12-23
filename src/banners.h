@@ -10,6 +10,6 @@ struct Banner {
 #define PAKER_SITE "https://jkusa87-art.github.io/"
 
 // false = to nie jest lista banerów; true z pustą listą = baner wyłączony
-bool parseBanners(const std::string &json, const std::string &platform, const std::string &me, std::vector<Banner> &out);
+bool parseBanners(const std::string &json, const std::string &platform, const std::string &me, std::vector<Banner> &out, const std::string &lang = "pl");
 // nazwa pliku w pamięci podręcznej (bez katalogów)
 std::string cacheName(const std::string &path);

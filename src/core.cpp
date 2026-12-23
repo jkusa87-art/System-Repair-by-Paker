@@ -123,6 +123,16 @@ const ActionInfo ACTIONS[A_COUNT] = {
     {L"uninstall", L"Odinstaluj ostatnią aktualizację", true, true},
 };
 
+int fixFor(const Finding &f) {
+    if (f.level < WARN) return -1;
+    auto has = [&](const wchar_t *t) { return (f.text + L"\n" + f.hint).find(t) != std::wstring::npos; };
+    if (has(L"bcdboot")) return A_BOOT;
+    if (has(L"winload")) return A_SFC;
+    if (has(L"magazyn składników uszkodzony, da się")) return A_DISM;
+    if (has(L"pending.xml")) return A_REVERT;
+    return -1;
+}
+
 // „12/16/2026 1:02 AM” z DISM /English -> liczba do porównania
 static long long dismTime(const std::wstring &s) {
     int mo, d, y, h, mi; wchar_t ap = 0;

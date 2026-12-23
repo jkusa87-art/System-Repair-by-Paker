@@ -17,6 +17,7 @@ std::vector<std::wstring> userProfiles(const WinInstall &w);
 struct Target { std::wstring root; unsigned long long free; };
 std::vector<Target> backupTargets(const WinInstall &w);
 bool backupUser(const WinInstall &w, const std::wstring &user, const std::wstring &drive, const std::function<void(const std::wstring &)> &log);
+bool restorePoint(); // punkt przywracania przed naprawą; false, gdy Windows go nie utworzył
 std::vector<UsbDisk> usbDisks();
 std::wstring findWinreWim();
 // Zwraca pusty napis po powodzeniu, inaczej opis błędu.
