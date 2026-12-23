@@ -1,0 +1,7 @@
+# Prywatność / Privacy — System Repair by Paker
+
+**PL.** Bez konta, reklam śledzących i statystyk. Diagnoza, naprawy i raport działają tylko na Twoim komputerze. Raport zapisuje się tam, gdzie wskażesz; może zawierać nazwy kont, dysków i zainstalowanych aktualizacji, więc przejrzyj go, zanim komuś wyślesz. Naprawy SFC, DISM i Windows Update mogą pobierać pliki z serwerów Microsoftu, tak jak sam Windows. Pasek u dołu pobiera listę i ikony innych programów Paker ze strony pakersoft.com (bez ciasteczek; serwer widzi adres IP, jak przy każdym wejściu na stronę). Przycisk „Prześlij uwagi” otwiera formularz na pakersoft.com i przekazuje mu nazwę programu, wersję, system i język; wiadomość wysyłasz sam.
+
+**EN.** No account, tracking ads or analytics. Diagnosis, repairs and the report run only on your computer. The report is saved where you choose; it may contain account names, disks and installed updates, so review it before sending it to anyone. SFC, DISM and Windows Update repairs may download files from Microsoft servers, just as Windows itself does. The bottom bar loads the list and icons of other Paker programs from pakersoft.com (no cookies; the server sees your IP address, as with any website visit). The “Send feedback” button opens a form on pakersoft.com and passes it the program name, version, system and language; you send the message yourself.
+
+Kontakt / Contact: pakersoft@gmail.com
