@@ -129,16 +129,17 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_DRAWITEM) {
         auto *d = (DRAWITEMSTRUCT *)l; RECT r = d->rcItem; int id = (int)d->CtlID, theme = readPref(L"Theme"), lang = readPref(L"Language"); wchar_t t[80]; GetWindowTextW(d->hwndItem, t, 80);
         bool on = id < 10 ? id - 1 == theme : id < 40 ? id - 20 == lang : false, foc = d->itemState & ODS_FOCUS; HDC p = d->hDC, dc = CreateCompatibleDC(p); HBITMAP b = CreateCompatibleBitmap(p, r.right, r.bottom); HGDIOBJ o = SelectObject(dc, b), of = SelectObject(dc, on ? f2 : f1); uiFill(dc, r, ui.bg);
-        if (id < 40) uiRound(dc, r, Z(9), ui.panel, on || foc ? ui.acc : ui.line, ui.bg);
-        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, id >= 40 ? ui.info : ui.text); RECT q = r;
+        if (id < 40 || id == 42) uiRound(dc, r, Z(9), ui.panel, on || foc ? ui.acc : ui.line, ui.bg);
+        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, id == 40 || id == 41 ? ui.info : ui.text); RECT q = r;
         if (id > 20 && id < 40) { flag(dc, {Z(10), (r.bottom - Z(22)) / 2, Z(32), (r.bottom + Z(22)) / 2}, id - 21, ui.panel); q.left = Z(40); } 
-        DrawTextW(dc, t, -1, &q, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | (id <= 20 ? DT_CENTER : DT_LEFT)); if (foc && id >= 40) { SIZE s; GetTextExtentPoint32W(dc, t, lstrlenW(t), &s); uiFill(dc, {0, r.bottom - Z(4), s.cx, r.bottom - Z(3)}, ui.info); }
+        DrawTextW(dc, t, -1, &q, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | (id <= 20 || id == 42 ? DT_CENTER : DT_LEFT)); if (foc && (id == 40 || id == 41)) { SIZE s; GetTextExtentPoint32W(dc, t, lstrlenW(t), &s); uiFill(dc, {0, r.bottom - Z(4), s.cx, r.bottom - Z(3)}, ui.info); }
         BitBlt(p, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY); SelectObject(dc, of); SelectObject(dc, o); DeleteObject(b); DeleteDC(dc); return TRUE;
     }
     if (m == WM_COMMAND) {
         int id = LOWORD(w); if (id == IDCANCEL) { DestroyWindow(h); return 0; }
         if (id >= 1 && id <= 3 && HIWORD(w) == BN_CLICKED && l) writePref(L"Theme", id - 1); else if (id >= 20 && id < 35) { writePref(L"Language", id - 20); trReset(); }
-        else if (id == 40) { ShellExecuteW(own, L"open", L"https://pakersoft.com/", NULL, NULL, SW_SHOWNORMAL); return 0; } else if (id == 41) { ShellExecuteW(own, L"open", feedback.c_str(), NULL, NULL, SW_SHOWNORMAL); return 0; } else return 0;
+        else if (id == 40) { ShellExecuteW(own, L"open", L"https://pakersoft.com/", NULL, NULL, SW_SHOWNORMAL); return 0; } else if (id == 41) { ShellExecuteW(own, L"open", feedback.c_str(), NULL, NULL, SW_SHOWNORMAL); return 0; }
+        else if (id == 42) { std::wstring u = L"https://pakersoft.com/pomoc/?app=system-repair&lang="; for (const char *c = langCode(); *c; c++) u += (wchar_t)*c; u += ui.dark ? L"&theme=dark" : L"&theme=light"; ShellExecuteW(own, L"open", u.c_str(), NULL, NULL, SW_SHOWNORMAL); return 0; } else return 0;
         DestroyWindow(h); SendMessageW(own, note, 0, 0); uiSettings(own, D, f1, f2, note, feedback.c_str()); HWND n = GetDlgItem(dlg, id); if (n) SetFocus(n); return 0;
     }
     if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
@@ -148,12 +149,13 @@ static LRESULT CALLBACK setProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 void uiSettings(HWND owner, int dpi, HFONT font, HFONT bold, UINT changed, const wchar_t *fb) {
     if (dlg) return; std::wstring keep = fb; D = dpi; f1 = font; f2 = bold; note = changed; own = owner; feedback = keep; HINSTANCE hi = GetModuleHandleW(NULL);
     static bool reg = false; if (!reg) { WNDCLASSW c = {}; c.hInstance = hi; c.lpfnWndProc = setProc; c.lpszClassName = L"PakerSettings"; c.hCursor = LoadCursorW(NULL, IDC_ARROW); reg = RegisterClassW(&c) != 0; }
-    int W = 470, H = 414; RECT r = {0, 0, Z(W), Z(H)}, o; const DWORD st = WS_POPUP | WS_CAPTION | WS_SYSMENU; AdjustWindowRect(&r, st, FALSE); GetWindowRect(owner, &o); int ww = r.right - r.left, hh = r.bottom - r.top;
+    int W = 470, H = 464; RECT r = {0, 0, Z(W), Z(H)}, o; const DWORD st = WS_POPUP | WS_CAPTION | WS_SYSMENU; AdjustWindowRect(&r, st, FALSE); GetWindowRect(owner, &o); int ww = r.right - r.left, hh = r.bottom - r.top;
     dlg = CreateWindowExW(WS_EX_CONTROLPARENT, L"PakerSettings", trl(L"Ustawienia"), st, (o.left + o.right - ww) / 2, (o.top + o.bottom - hh) / 2, ww, hh, owner, NULL, hi, NULL);
     if (HMODULE m = lib(L"dwmapi.dll")) { typedef HRESULT(WINAPI * F)(HWND, DWORD, LPCVOID, DWORD); if (F f = (F)(void *)GetProcAddress(m, "DwmSetWindowAttribute")) { BOOL v = ui.dark; f(dlg, 20, &v, sizeof v); } }
     auto add = [&](const wchar_t *t, int x, int y, int w, int h, int id) { HWND c = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, Z(x), Z(y), Z(w), Z(h), dlg, (HMENU)(INT_PTR)id, hi, NULL); SendMessageW(c, WM_SETFONT, (WPARAM)f1, 0); };
     const wchar_t *th[] = {L"System", L"Jasny", L"Ciemny"}; for (int i = 0; i < 3; i++) add(trl(th[i]), 14 + i * 149, 14, 143, 40, i + 1);
     add(trl(L"Język systemu"), 14, 70, 441, 40, 20); for (int i = 0; i < 14; i++) add(LANG[i], 14 + i % 3 * 149, 116 + i / 3 * 46, 143, 40, 21 + i);
-    add(trl(L"Strona programu"), 14, 366, 200, 32, 40); add(trl(L"Prześlij uwagi"), 235, 366, 200, 32, 41);
+    add(trl(L"Jak to działa"), 14, 362, 441, 40, 42);
+    add(trl(L"Strona programu"), 14, 416, 200, 32, 40); add(trl(L"Prześlij uwagi"), 235, 416, 200, 32, 41);
     EnableWindow(owner, FALSE); ShowWindow(dlg, SW_SHOW);
 }

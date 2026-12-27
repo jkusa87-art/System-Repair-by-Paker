@@ -21,7 +21,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define MessageBoxW msgTr
 #define SetWindowTextW setTextTr
 
-#define VERSION L"0.4.0"
+#define VERSION L"0.4.1"
 enum { B_DIAG = 100, B_REPORT, B_CMD, B_REBOOT, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, C_WIN, B_RUN, E_LOG, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, B_GEAR, B_POINT, B_CARDS, C_ACT = 200, B_NAV = 300, B_TOOL = 330, B_SET = 360 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD, M_REBUILD };
 enum Page { P_DIAG, P_FIX, P_COPY, P_DRV, P_USB, P_TOOLS, P_COUNT };

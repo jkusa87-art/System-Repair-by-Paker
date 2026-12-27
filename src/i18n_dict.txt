@@ -115,6 +115,7 @@ Jasny|Light|Hell|Clair|Claro|Chiaro|Claro|Licht|Světlý|Svetlý|Світла|С
 Ciemny|Dark|Dunkel|Sombre|Oscuro|Scuro|Escuro|Donker|Tmavý|Tmavý|Темна|Тёмная|Koyu|深色
 Język systemu|System language|Systemsprache|Langue du système|Idioma del sistema|Lingua di sistema|Idioma do sistema|Systeemtaal|Jazyk systému|Jazyk systému|Мова системи|Язык системы|Sistem dili|系统语言
 Strona programu|Program website|Programmseite|Site du programme|Sitio del programa|Sito del programma|Site do programa|Programmasite|Web programu|Web programu|Сайт програми|Сайт программы|Program sitesi|程序网站
+Jak to działa|How it works|So funktioniert es|Comment ça marche|Cómo funciona|Come funziona|Como funciona|Zo werkt het|Jak to funguje|Ako to funguje|Як це працює|Как это работает|Nasıl çalışır|使用方法
 Prześlij uwagi|Send feedback|Feedback senden|Envoyer un avis|Enviar comentarios|Invia feedback|Enviar comentários|Feedback sturen|Poslat připomínky|Poslať pripomienky|Надіслати відгук|Отправить отзыв|Geri bildirim gönder|发送反馈
 Zobacz|Open|Ansehen|Voir|Ver|Apri|Ver|Bekijken|Zobrazit|Zobraziť|Переглянути|Открыть|Aç|查看
 Naprawa systemu by Paker|System Repair by Paker|Systemreparatur by Paker|Réparation du système by Paker|Reparación del sistema by Paker|Riparazione del sistema by Paker|Reparação do sistema by Paker|Systeemherstel by Paker|Oprava systému by Paker|Oprava systému by Paker|Відновлення системи by Paker|Восстановление системы by Paker|Sistem Onarımı by Paker|系统修复 by Paker
