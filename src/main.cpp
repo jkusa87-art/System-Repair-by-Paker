@@ -11,6 +11,7 @@
 #include "ad.h"
 #include "ui.h"
 #include "i18n.h"
+#include "paker-wersja.h"
 template <class A, class B> static inline long max(A a, B b) { return (long)a > (long)b ? (long)a : (long)b; }
 template <class A, class B> static inline long min(A a, B b) { return (long)a < (long)b ? (long)a : (long)b; }
 
@@ -21,7 +22,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define MessageBoxW msgTr
 #define SetWindowTextW setTextTr
 
-#define VERSION L"0.4.1"
+#define VERSION L"0.4.2"
 enum { B_DIAG = 100, B_REPORT, B_CMD, B_REBOOT, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, C_WIN, B_RUN, E_LOG, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, B_GEAR, B_POINT, B_CARDS, C_ACT = 200, B_NAV = 300, B_TOOL = 330, B_SET = 360 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD, M_REBUILD };
 enum Page { P_DIAG, P_FIX, P_COPY, P_DRV, P_USB, P_TOOLS, P_COUNT };
@@ -716,6 +717,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
     wchar_t start[8]; if (demo && GetEnvironmentVariableW(L"PAKER_PAGE", start, 8)) showPage(max(0, min(P_COUNT - 1, _wtoi(start))));
     ShowWindow(wMain, pe ? SW_MAXIMIZE : show);
     if (demo && GetEnvironmentVariableW(L"PAKER_SETTINGS", start, 8)) PostMessageW(wMain, WM_COMMAND, B_GEAR, 0);
+    if (!pe && !demo) { std::string v; for (const wchar_t *c = VERSION; *c; c++) v += (char)*c; paker_wersja::check(trl(L"Naprawa systemu by Paker"), "system-repair", v.c_str(), langCode); } // „Aktualizuj / Pomiń”
     MSG msg;
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         HWND top = uiDialog() ? uiDialog() : wMain;
