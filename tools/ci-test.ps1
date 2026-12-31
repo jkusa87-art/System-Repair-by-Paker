@@ -144,6 +144,7 @@ $reg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninsta
 if ($reg.DisplayVersion -ne (Get-Item $exe).VersionInfo.ProductVersion) { throw 'niepoprawna wersja instalatora w rejestrze' }
 $dir = $reg.InstallLocation
 if (!(Test-Path "$dir\SystemRepair.exe")) { throw 'brak zainstalowanego EXE' }
+& "$PSScriptRoot\wznowienie.ps1" -Setup $setup -Exe "$dir\SystemRepair.exe"
 'ważne dane' | Set-Content "$dir\plik-uzytkownika.txt"
 $un = Start-Process "$dir\Odinstaluj.exe" -ArgumentList '/S' -Wait -PassThru
 if ($un.ExitCode) { throw "deinstalacja: $($un.ExitCode)" }

@@ -33,6 +33,7 @@ VIAddVersionKey "CompanyName" "Paker"
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
 !include "skroty.nsh"
+!include "wznowienie.nsh"
 !include "StrFunc.nsh"
 ${StrStr}
 ${UnStrStr}
@@ -237,6 +238,7 @@ FunctionEnd
 Section "Program" SecMain
   SectionIn RO
   SetShellVarContext all
+  !insertmacro PakerZapiszPrace "SystemRepair"
   ; Nie przerywaj naprawy systemu. Sprawdź również proces CLI bez okna.
   nsExec::ExecToStack '"$SYSDIR\tasklist.exe" /FI "IMAGENAME eq ${EXE}" /FO CSV /NH'
   Pop $0

@@ -11,6 +11,7 @@
 #include "ad.h"
 #include "ui.h"
 #include "i18n.h"
+#include "wznow.h"
 #include "paker-wersja.h"
 template <class A, class B> static inline long max(A a, B b) { return (long)a > (long)b ? (long)a : (long)b; }
 template <class A, class B> static inline long min(A a, B b) { return (long)a < (long)b ? (long)a : (long)b; }
@@ -22,7 +23,7 @@ static inline BOOL setTextTr(HWND h, const wchar_t *t) { return ::SetWindowTextW
 #define MessageBoxW msgTr
 #define SetWindowTextW setTextTr
 
-#define VERSION L"0.4.2"
+#define VERSION L"0.4.3"
 enum { B_DIAG = 100, B_REPORT, B_CMD, B_REBOOT, C_DISK, E_CONFIRM, B_MAKE, B_REFRESH, C_WIN, B_RUN, E_LOG, C_DWIN, L_DRV, B_DREMOVE, C_BWIN, C_USER, C_TARGET, B_BRUN, E_BLOG, B_AD, B_GEAR, B_POINT, B_CARDS, C_ACT = 200, B_NAV = 300, B_TOOL = 330, B_SET = 360 };
 enum { M_STEP = WM_APP + 1, M_DIAG, M_USB, M_FIXLOG, M_FIXPLAN, M_FIXDONE, M_DRVLIST, M_DRVDONE, M_BLOG, M_BDONE, M_AD, M_REBUILD };
 enum Page { P_DIAG, P_FIX, P_COPY, P_DRV, P_USB, P_TOOLS, P_COUNT };
@@ -610,6 +611,18 @@ static void build() { // także po zmianie języka albo motywu
     else { ctl(L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP, wMain, B_AD); if (!adReload()) ShowWindow(GetDlgItem(wMain, B_AD), SW_HIDE); }
     int p = page; page = P_DIAG; showPage(P_DIAG); if (p != P_DIAG) showPage(p); layout(); RedrawWindow(wMain, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
+// Aktualizacja otwartego programu (wznow.h): wracają strona i wynik diagnozy. Trwająca praca albo pytanie na ekranie = odmowa.
+static bool saveWork() {
+    if (busy || uiDialog() || !IsWindowEnabled(wMain) || GetLastActivePopup(wMain) != wMain) return false;
+    std::vector<std::wstring> rows = {std::to_wstring(page)};
+    for (auto &f : findings) for (auto &x : {std::to_wstring(f.level), f.area, f.text, f.hint}) rows.push_back(x);
+    return wznow::save(rows);
+}
+static int loadWork() { // zwraca stronę do pokazania
+    auto r = wznow::load(); if (r.empty()) return P_DIAG;
+    for (size_t i = 1; i + 3 < r.size(); i += 4) findings.push_back({(Level)max(0, min(3, _wtoi(r[i].c_str()))), r[i + 1], r[i + 2], r[i + 3]});
+    return max(0, min(P_COUNT - 1, _wtoi(r[0].c_str())));
+}
 static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_SIZE: if (wPage[P_DIAG]) layout(); InvalidateRect(h, NULL, FALSE); return 0;
@@ -637,7 +650,8 @@ static LRESULT CALLBACK mainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case M_STEP: { auto *s = (std::wstring *)l; SetWindowTextW(wStatus, s->c_str()); delete s; return 0; }
     case M_DIAG: { auto *r = (std::vector<Finding> *)l; findings = *r; delete r; enable(true); showSummary(); InvalidateRect(wCards, NULL, TRUE); return 0; }
     case WM_CLOSE: if (busy) { MessageBoxW(h, L"Trwa praca. Zamknij program, gdy się skończy.", L"System Repair", MB_ICONINFORMATION); return 0; } DestroyWindow(h); return 0;
-    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_TIMER: if (w == wznow::TIMER) { std::wstring q = wznow::asked(); if (!q.empty()) { bool ok = saveWork(); wznow::answer(q); if (ok) DestroyWindow(h); } return 0; } break;
+    case WM_DESTROY: wznow::stop(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -696,6 +710,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
         writeUtf8(argv[argc - 1], log);
         return ok ? 0 : 1;
     }
+    // jedno okno, żeby prośba o zamknięcie dotyczyła całego programu
+    if (HWND other = GetEnvironmentVariableW(L"PAKER_DEMO", NULL, 0) ? NULL : FindWindowW(L"PakerRepair", NULL)) { if (IsIconic(other)) ShowWindow(other, SW_RESTORE); SetForegroundWindow(other); return 0; }
     visualStyles();
     INITCOMMONCONTROLSEX ic = {sizeof ic, ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&ic);
     HDC dc = GetDC(NULL); dpi = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(NULL, dc);
@@ -713,7 +729,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int show) {
                     {OK, L"Rozruch", L"Partycja EFI na dysku 0: pliki rozruchowe są na miejscu.", L""},
                     {OK, L"Aktualizacje", L"Usługi aktualizacji nie są wyłączone.", L""}};
     wMain = CreateWindowExW(WS_EX_CONTROLPARENT, L"PakerRepair", trl(L"Naprawa systemu by Paker"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, area.left + (area.right - area.left - ww) / 2, area.top + (area.bottom - area.top - wh) / 2, ww, wh, NULL, NULL, hi, NULL);
-    build(); if (!pe) adStart(wMain, M_AD);
+    if (!pe && !demo) wznow::listen(wMain);
+    int back = loadWork(); build(); if (back != P_DIAG) showPage(back); if (!findings.empty()) showSummary();
+    if (!pe) adStart(wMain, M_AD);
     wchar_t start[8]; if (demo && GetEnvironmentVariableW(L"PAKER_PAGE", start, 8)) showPage(max(0, min(P_COUNT - 1, _wtoi(start))));
     ShowWindow(wMain, pe ? SW_MAXIMIZE : show);
     if (demo && GetEnvironmentVariableW(L"PAKER_SETTINGS", start, 8)) PostMessageW(wMain, WM_COMMAND, B_GEAR, 0);

@@ -1,5 +1,5 @@
-**0.4.2**
+**0.4.3**
 
-Gdy pojawi się nowa wersja, program zapyta: „Aktualizuj” albo „Pomiń”. Pominięta wersja już nie wraca, a o następnej program zapyta znowu.
+Aktualizacja przy otwartym programie: program sam się zamyka, a po aktualizacji wraca z tą samą stroną i wynikiem diagnozy. W czasie diagnozy, naprawy, kopii i tworzenia pendrive'a odmawia, więc nic nie zostanie przerwane.
 
-When a new version is out, the program asks: “Update” or “Skip”. A skipped version does not come back, and the program asks again about the next one.
+Updating while the program is open: the program closes by itself and comes back with the same page and diagnosis result. During a diagnosis, repair, copy or rescue stick creation it refuses, so nothing is interrupted.
