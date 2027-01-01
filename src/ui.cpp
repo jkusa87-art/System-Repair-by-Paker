@@ -20,8 +20,8 @@ static HMODULE lib(const wchar_t *name) { return LoadLibraryExW(name, NULL, LOAD
 bool uiSystemThemeChanged() { return readPref(L"Theme") == 0 && systemDark() != ui.dark; }
 void uiTheme(HWND w) {
     int t = readPref(L"Theme"); bool d = t == 2 || (t == 0 && systemDark()); HBRUSH a = ui.bBg, b = ui.bPanel;
-    ui = d ? Look{RGB(15, 20, 32), RGB(19, 26, 41), RGB(27, 36, 56), RGB(50, 63, 92), RGB(232, 237, 246), RGB(158, 171, 196), RGB(100, 112, 138), RGB(249, 135, 50), RGB(26, 14, 4), RGB(62, 200, 130), RGB(94, 170, 255), RGB(247, 190, 70), RGB(255, 112, 112), true, 0, 0}
-           : Look{RGB(247, 249, 252), RGB(255, 255, 255), RGB(255, 255, 255), RGB(214, 221, 233), RGB(20, 28, 44), RGB(84, 97, 122), RGB(150, 160, 178), RGB(249, 115, 22), RGB(32, 14, 2), RGB(18, 122, 74), RGB(26, 96, 176), RGB(150, 92, 0), RGB(190, 32, 32), false, 0, 0};
+    ui = d ? Look{RGB(11, 16, 27), RGB(20, 27, 42), RGB(31, 40, 58), RGB(38, 49, 71), RGB(243, 246, 251), RGB(179, 191, 211), RGB(100, 112, 138), RGB(249, 115, 22), RGB(16, 24, 40), RGB(62, 200, 130), RGB(94, 170, 255), RGB(247, 190, 70), RGB(255, 112, 112), true, 0, 0}
+           : Look{RGB(246, 247, 250), RGB(255, 255, 255), RGB(255, 255, 255), RGB(225, 230, 238), RGB(16, 24, 40), RGB(75, 88, 112), RGB(150, 160, 178), RGB(249, 115, 22), RGB(16, 24, 40), RGB(18, 122, 74), RGB(26, 96, 176), RGB(150, 92, 0), RGB(190, 32, 32), false, 0, 0};
     ui.bBg = CreateSolidBrush(ui.bg); ui.bPanel = CreateSolidBrush(ui.panel); if (a) DeleteObject(a); if (b) DeleteObject(b);
     // brak tych bibliotek (WinRE, starsze wydania) oznacza tylko zwykły pasek tytułu i jasne listy rozwijane
     if (HMODULE m = lib(L"uxtheme.dll")) { typedef int(WINAPI * F)(int); if (F f = (F)(void *)GetProcAddress(m, MAKEINTRESOURCEA(135))) f(d ? 2 : 3); }

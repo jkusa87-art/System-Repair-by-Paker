@@ -208,7 +208,7 @@ void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi, COLORREF back, COLORRE
     SelectObject(dc, font); SetTextColor(dc, muted);
     RECT b = {a.right + gap, r.top, a.right + gap + x.cx, r.bottom}; DrawTextW(dc, slogan.c_str(), -1, &b, f);
     RECT c = {b.right + gap, top, b.right + gap + pill, top + h};
-    HPEN pen = CreatePen(PS_SOLID, S(2), RGB(240, 138, 36));
+    HPEN pen = CreatePen(PS_SOLID, S(2), RGB(249, 115, 22));
     HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
     RoundRect(dc, c.left, c.top, c.right, c.bottom, h, h);
     SelectObject(dc, bold); SetTextColor(dc, text);

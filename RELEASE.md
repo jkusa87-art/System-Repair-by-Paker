@@ -1,5 +1,5 @@
-**0.4.3**
+**0.4.4**
 
-Aktualizacja przy otwartym programie: program sam się zamyka, a po aktualizacji wraca z tą samą stroną i wynikiem diagnozy. W czasie diagnozy, naprawy, kopii i tworzenia pendrive'a odmawia, więc nic nie zostanie przerwane.
+Program ma teraz te same kolory co strona PakerSoft.com, Menedżer Paker i Launcher: wspólne tło, karty i pomarańczowe wyróżnienie, w jasnym i ciemnym wyglądzie. Napisy są czytelniejsze.
 
-Updating while the program is open: the program closes by itself and comes back with the same page and diagnosis result. During a diagnosis, repair, copy or rescue stick creation it refuses, so nothing is interrupted.
+The program now uses the same colours as PakerSoft.com, Paker Manager and the Launcher: a shared background, cards and orange accent, in both the light and dark look. Text is easier to read.
