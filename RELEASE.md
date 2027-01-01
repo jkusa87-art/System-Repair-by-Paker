@@ -1,6 +1,5 @@
-- naprawa uszkodzonego profilu, kopia plików użytkownika, usuwanie sterownika po nieudanej aktualizacji,
-- naprawy: odbudowa rozruchu (z kopią BCD), SFC, DISM, reset Windows Update, cofnięcie zawieszonych aktualizacji, odinstalowanie ostatniej poprawki, chkdsk,
-- diagnoza rozruchu i aktualizacji, raport tekstowy,
-- pendrive ratunkowy (UEFI) z WinRE tego komputera. **Pendrive jest kasowany w całości.**
+## 0.4.4
 
-**Naprawy zmieniają system. Przed użyciem miej kopię ważnych danych i klucz BitLocker, jeśli dysk jest zaszyfrowany.**
+Dolny pasek z innymi programami ma teraz te same kolory co strona PakerSoft.com i Menedżer Paker.
+
+The bottom bar with other programs now uses the same colours as PakerSoft.com and Paker Manager.

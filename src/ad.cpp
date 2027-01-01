@@ -165,7 +165,7 @@ void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi) {
     HDC dc = d->hDC; RECT r = d->rcItem;
     FillRect(dc, &r, (HBRUSH)GetStockObject(WHITE_BRUSH));
     RECT line = {r.left, r.top, r.right, r.top + 1};
-    HBRUSH grey = CreateSolidBrush(RGB(215, 215, 220)); FillRect(dc, &line, grey); DeleteObject(grey);
+    HBRUSH grey = CreateSolidBrush(RGB(225, 230, 238)); FillRect(dc, &line, grey); DeleteObject(grey);
 
     if (void *picture = fileImage(current.image)) {
         UINT w = 0, h = 0;
@@ -198,15 +198,15 @@ void adDraw(const DRAWITEMSTRUCT *d, HFONT font, int dpi) {
     left += pic;
     SetBkMode(dc, TRANSPARENT);
     const UINT f = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX;
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
+    SelectObject(dc, bold); SetTextColor(dc, RGB(16, 24, 40));
     RECT a = {left, r.top, left + t.cx, r.bottom}; DrawTextW(dc, name.c_str(), -1, &a, f);
-    SelectObject(dc, font); SetTextColor(dc, RGB(105, 105, 110));
+    SelectObject(dc, font); SetTextColor(dc, RGB(75, 88, 112));
     RECT b = {a.right + gap, r.top, a.right + gap + x.cx, r.bottom}; DrawTextW(dc, slogan.c_str(), -1, &b, f);
     RECT c = {b.right + gap, top, b.right + gap + pill, top + h};
-    HPEN pen = CreatePen(PS_SOLID, S(2), RGB(240, 138, 36));
+    HPEN pen = CreatePen(PS_SOLID, S(2), RGB(249, 115, 22));
     HGDIOBJ oldPen = SelectObject(dc, pen), oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
     RoundRect(dc, c.left, c.top, c.right, c.bottom, h, h);
-    SelectObject(dc, bold); SetTextColor(dc, RGB(29, 29, 31));
+    SelectObject(dc, bold); SetTextColor(dc, RGB(16, 24, 40));
     DrawTextW(dc, L"Zobacz", -1, &c, f | DT_CENTER);
     if (d->itemState & ODS_FOCUS) { RECT fr = c; InflateRect(&fr, -S(4), -S(4)); DrawFocusRect(dc, &fr); }
     SelectObject(dc, oldPen); SelectObject(dc, oldBrush); SelectObject(dc, old);
